@@ -48,8 +48,10 @@ export async function login(show: (url: string) => void, email?: string, waitMs 
 }
 
 let cached: { value: string; until: number } | null = null;
-async function access(): Promise<string> {
-  if (cached && Date.now() < cached.until) return cached.value;
+let asking: Promise<string> | null = null;
+/** 여러 요청이 한꺼번에 와도 로그인 갱신은 한 번만 한다. */
+const access = () => cached && Date.now() < cached.until ? Promise.resolve(cached.value) : asking ??= renew().finally(() => { asking = null; });
+async function renew(): Promise<string> {
   const { refresh_token } = JSON.parse(await readFile(TOKEN, 'utf8').catch(() => { throw new Error('먼저 login을 실행해 주세요.'); }));
   const t = await token({ ...await client(), refresh_token, grant_type: 'refresh_token' });
   cached = { value: t.access_token, until: Date.now() + (Number(t.expires_in) - 120) * 1000 };
@@ -66,24 +68,32 @@ export async function call(url: string, init: RequestInit = {}): Promise<Respons
 }
 export const get = async (path: string, q: Record<string, string>) => (await call(`https://www.googleapis.com/youtube/v3/${path}?${new URLSearchParams(q)}`)).json() as Promise<any>;
 
-/** 언제나 비공개로 올린다. 공개는 사람이 듣고 나서 한다. */
-export function videoBody(p: Project) {
+/** '2027-01-03 22:00' 같은 한국 시간을 유튜브 예약 시각으로 바꾼다. */
+export function publishTime(text: string, now = Date.now()): string {
+  const m = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)$/.exec(text.trim()), at = m ? Date.parse(`${m[1]}T${m[2]}:00+09:00`) : NaN;
+  if (!m || Number.isNaN(at) || new Date(at + 9 * 3600_000).toISOString().slice(0, 16) !== `${m[1]}T${m[2]}`) throw new Error('예약 시간은 "2027-01-03 22:00"처럼 한국 시간으로 적어 주세요.');
+  if (at < now + 30 * 60_000) throw new Error('예약 시간은 지금부터 30분 뒤보다 늦어야 해요.');
+  return new Date(at).toISOString();
+}
+
+/** 언제나 비공개로 올린다. 사람이 시간을 정했을 때만 그때 공개되게 예약한다. */
+export function videoBody(p: Project, publishAt?: string) {
   const genre = (p.direction?.base ?? 'jazzhop').split(',')[0].trim();
   return {
     snippet: {
       title: `${p.title} | ${genre} to work, study & relax`.slice(0, 100), description: buildDescription(p), categoryId: '10', defaultLanguage: 'en',
       tags: [...new Set(['lofi', 'jazzhop', 'lofi jazz', genre, 'study music', 'work music', 'chill beats', 'instrumental', 'playlist'])],
     },
-    status: { privacyStatus: 'private', selfDeclaredMadeForKids: false, containsSyntheticMedia: true },
+    status: { privacyStatus: 'private', selfDeclaredMadeForKids: false, containsSyntheticMedia: true, ...(publishAt && { publishAt }) },
   };
 }
 
 /** 끊기면 유튜브가 받은 곳부터 이어서 올린다. */
-export async function upload(file: string, body: object, progress: (pct: number) => void = () => {}): Promise<string> {
+export async function upload(file: string, body: { status?: { publishAt?: string } }, progress: (pct: number) => void = () => {}): Promise<string> {
   const f = await open(file);
   try {
     const { size } = await f.stat();
-    const start = await call('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&notifySubscribers=false', {
+    const start = await call(`https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&notifySubscribers=${!!body.status?.publishAt}`, {
       method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(size), 'x-upload-content-type': 'video/mp4' } });
     const session = start.headers.get('location');
     if (!session) throw new Error('유튜브가 업로드 주소를 주지 않았어요.');
