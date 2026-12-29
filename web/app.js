@@ -8,7 +8,8 @@ const EXAMPLES = ['비 그친 저녁, 창문 열고 커피 마시는 느낌', '�
 const TABS = { make: '만들기', pick: '듣고 고르기', order: '순서', cover: '표지와 영상', publish: '올리기' };
 const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
 const heard = new Set(store('heard') ?? []);
-let state, project = null, playing = null, engineOn = null, jobs = [], seen = '', toastTimer, current = null, lastOut = null;
+let state, project = null, playing = null, engineOn = null, jobs = [], seen = '', toastTimer, lastOut = null;
+let deck = null, sample = store('sample') === true, from = 0, startAt = 0, filter = 'all';
 let stamp = Date.now(), designs = null;
 let draft = { feeling: '', minutes: 60, idea: null, title: '', busy: false }, refining = '';
 
@@ -54,72 +55,95 @@ const field = (name, input) => h('label', {}, name, input);
 const copy = (text) => act(async () => { await navigator.clipboard.writeText(text); toast('복사했어요'); });
 const about = (t) => [clock(t.duration), t.bpm && `${t.bpm} BPM`, t.key].filter(Boolean).join(', ');
 const at = (p, tab) => `#/p/${p.id}/${tab}`;
-const dogOf = (id) => { let n = 0; for (const c of id) n = (n * 31 + c.charCodeAt(0)) >>> 0; return n; };
-const dog = (t) => h('img', { src: `art/${CAST[dogOf(t.id) % 3]}.png`, alt: '' }), tint = (t) => `background:${COLORS[dogOf(t.id) % 6]}`;
+/** 한 플리의 곡은 모두 그 플리 표지로 보여 준다. */
+const art = (p) => h('img', { src: thumb(p), alt: '', loading: 'lazy' });
 const by = (p, s) => p.tracks.filter((t) => t.status === s);
 const jobsOf = (id) => jobs.filter((j) => j.projectId === id && ['queued', 'running'].includes(j.state));
 const rendering = (id) => jobsOf(id).find((j) => j.kind === 'render');
 
-// ---- 아래 플레이어. 화면을 옮겨도 끊기지 않는다.
-function play(t) {
-  if (playing?.id !== t.id) { playing = { ...t, pid: project.id }; audio.src = `/files/${project.id}/${t.file}`; }
-  audio.play().catch(() => toast('재생할 수 없는 곡이에요', true));
-  if (t.status === 'candidate') current = t.id;
+// ---- 아래 플레이어. 듣던 목록(deck)을 따로 들고 있어서 다른 플리나 화면을 열어도 이어서 나온다.
+function play(t, p = project, ids = null, out = false) {
+  if (ids || deck?.p.id !== p.id || !deck.ids.includes(t.id)) deck = { p, out, ids: ids ?? p.tracks.filter((x) => x.status !== 'rejected' || x.id === t.id).map((x) => x.id) };
+  if (playing?.id !== t.id) { playing = { ...t, pid: p.id }; from = 0; startAt = 0; audio.src = `/files/${p.id}/${t.file}`; }
+  audio.play().catch((e) => { if (e.name !== 'AbortError') toast('재생할 수 없는 곡이에요', true); });
   mark();
 }
-/** 듣고 고르는 중에는 아직 안 고른 곡끼리, 그 밖에는 뺀 곡만 건너뛰고 이어 듣는다. */
+const nowTrack = () => playing && deck?.p.tracks.find((x) => x.id === playing.id);
+/** 듣던 목록에서 앞뒤 곡으로 간다. 뺀 곡은 건너뛴다. 갈 곡이 없으면 false. */
 function step(d) {
-  if (!playing) return;
-  const all = playing.pid === project?.id ? project.tracks : [], i = all.findIndex((t) => t.id === playing.id);
-  const was = playing.status, ok = (t) => t.status === (was === 'candidate' ? 'candidate' : 'accepted');
-  for (let k = i + d; k >= 0 && k < all.length; k += d) if (ok(all[k])) { play(all[k]); if (page() === 'pick') draw(); return; }
+  if (!playing || !deck) return false;
+  for (let k = deck.ids.indexOf(playing.id) + d; k >= 0 && k < deck.ids.length; k += d) {
+    const t = deck.p.tracks.find((x) => x.id === deck.ids[k]);
+    if (t && (deck.out || t.status !== 'rejected')) { play(t, deck.p); return true; }
+  }
+  return false;
 }
-const toggle = () => { if (playing) audio.paused ? audio.play() : audio.pause(); else { const t = project && (by(project, 'candidate')[0] ?? project.tracks[0]); if (t) play(t); else toast('플리를 먼저 열어 주세요'); } };
+/** 플리를 열지 않고 바로 튼다. */
+async function playList(id) {
+  if (deck?.p.id === id && playing) return toggle();
+  const p = await api('GET', `projects/${id}`), t = p.tracks.find((x) => x.status !== 'rejected');
+  if (t) play(t, p); else toast('아직 들을 곡이 없어요');
+}
+async function toggle() {
+  if (playing) return void (audio.paused ? audio.play() : audio.pause());
+  const id = project?.tracks.length ? project.id : state.projects.find((p) => p.count)?.id;
+  if (id) await playList(id); else toast('아직 들을 곡이 없어요');
+}
+const jump = (d) => { if (playing) { audio.currentTime = Math.max(0, Math.min(playing.duration - 1, audio.currentTime + d)); from = audio.currentTime; tick(); } };
+function setSample(on) { sample = on; store('sample', on); from = audio.currentTime; document.querySelectorAll('[data-sample]').forEach((b) => b.setAttribute('aria-pressed', String(on))); toast(on ? '곡마다 가운데 30초만 듣고 넘어가요' : '처음부터 끝까지 들어요'); }
 function mark() {
   const on = !audio.paused;
   document.querySelectorAll('[data-track]').forEach((el) => el.classList.toggle('on', el.dataset.track === playing?.id));
   document.querySelectorAll('[data-icon]').forEach((el) => el.replaceChildren(icon(el.dataset.icon === playing?.id && on ? 'pause' : 'play')));
+  document.querySelectorAll('[data-list]').forEach((el) => el.replaceChildren(icon(el.dataset.list === deck?.p.id && on ? 'pause' : 'play')));
   $('#play').replaceChildren(icon(on ? 'pause' : 'play')); $('#play').setAttribute('aria-label', on ? '멈춤' : '재생');
   if (!playing) return;
-  $('#nowName').textContent = playing.name; $('#nowArt').src = `art/${CAST[dogOf(playing.id) % 3]}.png`;
-  const t = project?.id === playing.pid ? project.tracks.find((x) => x.id === playing.id) : null;
-  $('#nowVotes').replaceChildren(...(t ? [round('heart', '좋아요', act(() => vote(t, 'accepted')), t.status === 'accepted' ? 'loved' : ''), round('x', '별로예요', act(() => vote(t, 'rejected')))] : []));
-  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: playing.name, artist: 'woof groove', artwork: [{ src: 'art/basset-face.png', sizes: '160x160', type: 'image/png' }] });
+  $('#nowName').textContent = playing.name; $('#nowArt').src = thumb(deck.p);
+  const t = nowTrack(); $('#nowLink').href = `#/p/${playing.pid}/pick`;
+  $('#nowVotes').replaceChildren(...(t ? [round('heart', '좋아요', act(() => vote(t, 'accepted', deck.p)), t.status === 'accepted' ? 'loved' : '', { 'aria-pressed': String(t.status === 'accepted') }), round('x', '별로예요', act(() => vote(t, 'rejected', deck.p)), '', { 'aria-pressed': String(t.status === 'rejected') })] : []));
+  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: playing.name, artist: 'woof groove', artwork: [{ src: thumb(deck.p) }] });
 }
 function tick() {
   if (!playing) return;
-  $('#nowTime').textContent = `${clock(audio.currentTime)} / ${clock(playing.duration)}${playing.bpm ? `, ${playing.bpm} BPM` : ''}`;
+  $('#nowTime').textContent = `${clock(audio.currentTime)} / ${clock(playing.duration)}, ${deck.p.title}`;
   $('#seek').value = (audio.currentTime / playing.duration) * 1000;
-  if (audio.currentTime > 20 && !heard.has(playing.id)) { heard.add(playing.id); store('heard', [...heard].slice(-2000)); }
+  if (audio.paused) return;
+  if (audio.currentTime - from > 15 && !heard.has(playing.id)) { heard.add(playing.id); store('heard', [...heard].slice(-2000)); document.querySelectorAll(`[data-track="${playing.id}"] .new`).forEach((x) => x.remove()); }
+  store('last', { pid: playing.pid, id: playing.id, t: audio.currentTime });
+  if (sample && audio.currentTime - from >= 30 && !step(1)) audio.pause();
 }
 setInterval(() => { if (!audio.paused) tick(); }, 500);
 for (const ev of ['play', 'pause']) audio.addEventListener(ev, () => { mark(); tick(); });
 audio.addEventListener('ended', () => step(1));
+audio.addEventListener('loadedmetadata', () => { if (startAt) audio.currentTime = startAt; else if (sample) audio.currentTime = audio.duration * .35; from = audio.currentTime; startAt = 0; tick(); });
 $('#prev').append(icon('prev')); $('#next').append(icon('next'));
 $('#play').onclick = toggle; $('#prev').onclick = () => step(-1); $('#next').onclick = () => step(1);
-$('#seek').oninput = (e) => { if (playing) { audio.currentTime = (e.target.value / 1000) * playing.duration; tick(); } };
+$('#seek').oninput = (e) => { if (playing) { audio.currentTime = (e.target.value / 1000) * playing.duration; from = audio.currentTime; tick(); } };
 audio.volume = (store('volume') ?? 80) / 100; $('#vol').value = audio.volume * 100; $('#vol').oninput = (e) => { audio.volume = e.target.value / 100; store('volume', +e.target.value); };
 // 게임하면서 키보드의 재생, 다음 곡 단추로 넘길 수 있다.
 for (const [k, f] of [['play', toggle], ['pause', toggle], ['nexttrack', () => step(1)], ['previoustrack', () => step(-1)]]) navigator.mediaSession?.setActionHandler(k, f);
 
-async function vote(t, status) {
-  const same = t.status === status, next = same ? 'candidate' : status, listening = playing?.id === t.id && t.status === 'candidate' && page() === 'pick';
-  const list = by(project, 'candidate'), after = list[list.findIndex((x) => x.id === t.id) + 1] ?? list.find((x) => x.id !== t.id);
-  await api('PATCH', `projects/${project.id}/tracks/${t.id}`, { status: next, ...(next === 'rejected' ? {} : { why: [] }) });
+async function vote(t, status, p = project) {
+  const next = t.status === status ? 'candidate' : status;
+  await api('PATCH', `projects/${p.id}/tracks/${t.id}`, { status: next, ...(next === 'rejected' ? {} : { why: [] }) });
+  t.status = next; const same = deck?.p.id === p.id && deck.p.tracks.find((x) => x.id === t.id); if (same) same.status = next;
   lastOut = next === 'rejected' ? t.id : lastOut === t.id ? null : lastOut;
-  if (playing?.id === t.id) playing.status = next;
-  if (listening && !same) { if (after) play(after); else audio.pause(); }
-  if (current === t.id) current = after?.id ?? null;
+  // 좋아요는 듣던 곡을 끊지 않고, 별로예요만 다음 곡으로 넘긴다.
+  if (next === 'rejected' && playing?.id === t.id && !deck.out && !step(1)) audio.pause();
   await draw();
 }
 addEventListener('keydown', (e) => {
+  const on = (q) => e.target instanceof Element && e.target.closest(q);
   if (e.key === 'Escape' && $layer.firstChild) return close();
-  if ($layer.firstChild || e.target.closest('input,select,textarea') && e.target.type !== 'range' || e.ctrlKey || e.metaKey || e.altKey) return;
-  const key = e.key.toLowerCase(), t = project?.tracks.find((x) => x.id === (playing?.pid === project.id ? playing.id : current));
-  if (e.code === 'Space' && !e.target.closest('button,a,summary')) { e.preventDefault(); toggle(); }
-  else if (key === 'a' && t) act(() => vote(t, 'accepted'))();
-  else if (key === 'x' && t) act(() => vote(t, 'rejected'))();
+  if ($layer.firstChild || on('input,select,textarea') && e.target.type !== 'range' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key.toLowerCase(), t = nowTrack();
+  if (e.code === 'Space' && !on('button,a,summary')) { e.preventDefault(); act(toggle)(); }
+  else if (key === 'a' && t) act(() => vote(t, 'accepted', deck.p))();
+  else if (key === 'x' && t) act(() => vote(t, 'rejected', deck.p))();
   else if (key === 'n') step(1);
+  else if (key === 'b') step(-1);
+  else if (key === 'arrowright' && !on('input')) jump(10);
+  else if (key === 'arrowleft' && !on('input')) jump(-10);
 });
 
 // ---- 모달
@@ -230,7 +254,7 @@ function fresh() {
 }
 
 function tile(p, t) {
-  return h('article', { class: `tile ${t.status}`, 'data-track': t.id }, h('button', { type: 'button', class: 'art', style: tint(t), 'aria-label': `${t.name} 재생`, onclick: () => (playing?.id === t.id ? toggle() : play(t)) }, dog(t), heard.has(t.id) ? null : h('span', { class: 'new' }, '새 곡'), h('span', { class: 'round', 'data-icon': t.id }, icon('play'))),
+  return h('article', { class: `tile ${t.status}`, 'data-track': t.id }, h('button', { type: 'button', class: 'art', 'aria-label': `${t.name} 재생`, onclick: () => (playing?.id === t.id ? toggle() : play(t)) }, art(p), heard.has(t.id) ? null : h('span', { class: 'new' }, '새 곡'), h('span', { class: 'round', 'data-icon': t.id }, icon('play'))),
     h('div', { class: 'tt' }, h('b', {}, t.name), h('small', {}, about(t))), h('div', { class: 'acts' }, round('heart', `${t.name} 좋아요`, act(() => vote(t, 'accepted')), t.status === 'accepted' ? 'loved' : '', { 'aria-pressed': String(t.status === 'accepted') }), round('x', `${t.name} 별로예요`, act(() => vote(t, 'rejected')), '', { 'aria-pressed': String(t.status === 'rejected') })),
     t.issues?.length ? h('p', { class: 'warn' }, t.issues.join(', ')) : null);
 }
@@ -248,29 +272,30 @@ function make(p) {
   h('section', { class: 'result', 'aria-label': '만든 곡' }, h('header', {}, h('div', {}, h('h2', {}, `${p.tracks.length}곡 만들었어요`), h('small', {}, run ? `지금 만드는 곡: ${run.step}` : live.length ? `${ahead ? `${ahead.title} 다음에 ` : '곧 '}이어서 만들어요` : `좋아요 ${by(p, 'accepted').length}곡, 1시간이면 ${p.needed}곡쯤 필요해요`)),
     h('div', { class: 'line' }, live.length ? btn('작업 목록', jobsModal) : null, p.auto ? null : btn('알아서 채우기', act(async () => { await wakeEngine(); await api('PATCH', `projects/${p.id}`, { auto: true }); await draw(); toast(`${mins(p.targetMinutes * 120)} 분량이 모일 때까지 만들게요`); })), btn('더 만들기', () => moreModal(p)))),
   p.autoError ? h('p', { class: 'warn', style: 'padding:12px 20px' }, p.autoError) : null,
-  h('div', { class: 'tiles' }, run ? h('article', { class: 'tile busy' }, h('div', { class: 'art', style: 'background:#ffd35c' }, h('img', { src: 'art/basset-sit.png', alt: '' }), h('span', { class: 'round' }, icon('clock'))), h('div', { class: 'tt' }, h('b', {}, run.step), h('small', {}, '만드는 중, 3분쯤 걸려요'))) : null, list.map((t) => tile(p, t)),
+  h('div', { class: 'tiles' }, run ? h('article', { class: 'tile busy' }, h('div', { class: 'art' }, art(p), h('span', { class: 'round' }, icon('clock'))), h('div', { class: 'tt' }, h('b', {}, run.step), h('small', {}, '만드는 중, 3분쯤 걸려요'))) : null, list.map((t) => tile(p, t)),
     !run && !list.length ? h('p', {}, live.length ? '앞 작업이 끝나면 여기에 곡이 하나씩 쌓여요.' : '아직 곡이 없어요. 더 만들기를 눌러 주세요.') : null),
   p.tracks.length ? h('footer', {}, h('p', {}, `안 고른 곡이 ${by(p, 'candidate').length}개 있어요`), link('듣고 고르기', at(p, 'pick'), 'go')) : null));
 }
 
 // ---- 듣고 고르기
-const row = (t) => h('button', { type: 'button', 'data-track': t.id, onclick: () => { play(t); if (t.status === 'candidate') draw(); } }, h('i', { 'data-icon': t.id }, icon('play')), h('span', {}, h('b', {}, t.name), h('small', {}, `${about(t)}${heard.has(t.id) ? '' : ', 아직 안 들음'}`)));
+const FILTERS = { all: ['전체', () => true], new: ['안 들은 곡', (t) => t.status !== 'rejected' && !heard.has(t.id)], good: ['좋아요', (t) => t.status === 'accepted'], out: ['뺀 곡', (t) => t.status === 'rejected'] };
 function pick(p) {
-  const wait = by(p, 'candidate'), good = by(p, 'accepted'), out = by(p, 'rejected');
-  const t = p.tracks.find((x) => x.id === playing?.id && playing.pid === p.id) ?? wait.find((x) => x.id === current) ?? wait[0], gone = p.tracks.find((x) => x.id === lastOut);
-  if (!p.tracks.length) return h('div', {}, h('p', { class: 'lead' }, '아직 들을 곡이 없어요.'), link('곡 만들러 가기', at(p, 'make'), 'go'));
+  const good = by(p, 'accepted'), wait = by(p, 'candidate'), gone = p.tracks.find((x) => x.id === lastOut);
+  if (!p.tracks.length) return h('div', { class: 'wait' }, h('img', { src: 'art/basset-sit.png', alt: '' }), h('b', {}, '아직 들을 곡이 없어요'), h('p', {}, jobsOf(p.id).length ? engineOn ? '앞 곡이 끝나면 만들기 시작해요.' : '음악 엔진을 켜면 이어서 만들어요.' : '먼저 곡을 만들어 주세요.'), link('만들기로 가기', at(p, 'make'), 'go'));
+  const list = p.tracks.filter((t) => FILTERS[filter][1](t) || filter === 'new' && t.id === playing?.id), ids = list.filter((t) => filter === 'out' || t.status !== 'rejected').map((t) => t.id);
+  const start = (t) => playing?.id === t.id ? toggle() : play(t, p, ids.includes(t.id) ? ids : null, filter === 'out');
+  const first = list.find((t) => ids.includes(t.id) && !heard.has(t.id)) ?? list.find((t) => ids.includes(t.id));
   const why = (w) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(!!gone.why?.includes(w)), onclick: act(async () => { const s = new Set(gone.why ?? []); s.has(w) ? s.delete(w) : s.add(w); await api('PATCH', `projects/${p.id}/tracks/${gone.id}`, { why: [...s] }); await draw(); }) }, w);
-  return h('div', { class: 'feedcols' }, t ? h('article', { class: 'post', 'data-track': t.id }, h('header', {}, face(), h('div', {}, h('b', {}, t.name), h('small', {}, about(t))), round('more', '곡 정보', () => trackModal(p, t))),
-    h('button', { type: 'button', class: 'stage', style: tint(t), 'aria-label': '재생', onclick: () => (playing?.id === t.id ? toggle() : play(t)) }, dog(t), h('span', { class: 'round', 'data-icon': t.id }, icon('play'))),
-    t.issues?.length ? h('p', { class: 'warn', style: 'padding:12px 16px 0' }, t.issues.join(', ')) : null,
-    h('div', { class: 'votes' }, h('button', { type: 'button', onclick: act(() => vote(t, 'rejected')) }, icon('x'), t.status === 'rejected' ? '다시 넣기' : '별로예요'), h('button', { type: 'button', onclick: () => { playing?.id === t.id ? step(1) : play(wait[(wait.indexOf(t) + 1) % wait.length] ?? t); draw(); } }, icon('next'), '다음 곡'), h('button', { type: 'button', class: 'yes', onclick: act(() => vote(t, 'accepted')) }, icon('heart'), t.status === 'accepted' ? '좋아요 취소' : '좋아요')))
-    : h('article', { class: 'post' }, h('div', { class: 'wait' }, h('img', { src: 'art/basset-sit.png', alt: '' }), h('b', {}, '다 들었어요!'), link('순서 정하기', at(p, 'order'), 'go'))),
+  return h('div', { class: 'feedcols' }, h('div', {},
+    h('div', { class: 'line listenbar' }, first ? btn([icon('play'), first && heard.has(first.id) ? '처음부터 듣기' : '안 들은 곡부터 듣기'], () => play(first, p, ids, filter === 'out'), 'go') : null, h('button', { type: 'button', class: 'chip', 'data-sample': true, 'aria-pressed': String(sample), onclick: () => setSample(!sample) }, '30초씩 맛보기')),
+    h('div', { class: 'line filters', role: 'group', 'aria-label': '곡 골라 보기' }, Object.entries(FILTERS).map(([k, [label, f]]) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(filter === k), onclick: () => { filter = k; draw(); } }, `${label} ${p.tracks.filter(f).length}`))),
+    list.length ? h('ul', { class: 'songs' }, list.map((t) => h('li', { 'data-track': t.id, class: t.status },
+      h('button', { type: 'button', class: 'song', 'aria-label': `${t.name} 재생`, onclick: () => start(t) }, h('span', { class: 'pic' }, art(p), h('i', { 'data-icon': t.id }, icon('play'))), h('span', { class: 'tt' }, h('b', {}, t.name), h('small', {}, about(t)), t.issues?.length ? h('small', { class: 'warn' }, t.issues.join(', ')) : null), heard.has(t.id) ? null : h('span', { class: 'new' }, '새 곡')),
+      round('heart', `${t.name} 좋아요`, act(() => vote(t, 'accepted')), t.status === 'accepted' ? 'loved' : '', { 'aria-pressed': String(t.status === 'accepted') }), round('x', `${t.name} 별로예요`, act(() => vote(t, 'rejected')), '', { 'aria-pressed': String(t.status === 'rejected') }), round('more', `${t.name} 정보`, () => trackModal(p, t))))) : h('p', { class: 'lead' }, '여기에는 곡이 없어요.')),
   h('aside', {}, h('p', { class: 'count' }, h('b', {}, String(good.length)), ` / ${p.needed}곡 골랐어요`), h('progress', { max: p.targetMinutes * 60, value: p.seconds, 'aria-label': '고른 길이' }),
     gone?.status === 'rejected' ? h('div', { class: 'why' }, h('p', {}, `${gone.name}, 뭐가 별로였어요?`), h('div', { class: 'line' }, state.why.map(why)), h('div', { class: 'gap' }, btn('다시 살리기', act(() => vote(gone, 'rejected'))))) : null,
-    h('h2', {}, `들어 볼 곡 ${wait.length}`), h('div', { class: 'queue' }, wait.map(row)),
-    good.length ? h('details', { class: 'box' }, h('summary', {}, `고른 곡 ${good.length}`), h('div', { class: 'queue' }, good.map(row))) : null, out.length ? h('details', { class: 'box' }, h('summary', {}, `뺀 곡 ${out.length}`), h('div', { class: 'queue' }, out.map(row))) : null,
-    wait.length && p.seconds < p.targetMinutes * 60 ? btn('빈 자리 알아서 채우기', act(async () => { await api('POST', `projects/${p.id}/autopick`); await draw(); toast('검사를 통과한 곡으로 채웠어요. 듣고 바꿔 주세요'); }), 'wide') : null,
-    h('p', { class: 'lead' }, '키보드: 스페이스 재생, A 좋아요, X 별로예요, N 다음 곡')));
+    wait.length && p.seconds < p.targetMinutes * 60 ? btn('빈 자리 알아서 채우기', act(async () => { await api('POST', `projects/${p.id}/autopick`); await draw(); toast('검사를 통과한 곡으로 채웠어요. 듣고 바꿔 주세요'); }), 'wide') : p.seconds >= p.targetMinutes * 60 ? link('순서 정하기', at(p, 'order'), 'go wide') : null,
+    h('dl', { class: 'keys' }, [['스페이스', '재생, 멈춤'], ['A', '좋아요'], ['X', '별로예요, 다음 곡으로'], ['N, B', '다음 곡, 이전 곡'], ['← →', '10초 뒤로, 앞으로']].map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))));
 }
 
 // ---- 순서
@@ -317,13 +342,15 @@ function publish(p, locked) {
 
 // ---- 피드, 참고 영상, 채널 키우기
 const next = (p) => p.rendered ? ['올리기', 'publish'] : p.seconds >= p.targetMinutes * 60 ? ['표지와 영상', 'cover'] : p.count ? ['듣고 고르기', 'pick'] : ['만들기', 'make'];
+const soon = (p) => jobsOf(p.id).length ? (jobsOf(p.id).some((j) => j.state === 'running') ? '첫 곡을 만드는 중' : engineOn ? '차례를 기다리는 중' : '엔진을 켜면 만들어요') : '아직 곡이 없어요';
 const thumb = (p) => p.cover ? `/files/${p.id}/${p.cover}?v=${stamp}` : 'art/basset-face.png';
 function feed() {
   const p = state.projects.find((x) => !x.ready && x.count) ?? state.projects[0], live = jobs.filter((j) => ['queued', 'running'].includes(j.state)), run = live.find((j) => j.state === 'running');
   const steps = p ? [[`곡 ${p.count}개 만들기`, 'make', p.count >= p.needed], [`듣고 ${p.needed}곡 고르기`, 'pick', p.seconds >= p.targetMinutes * 60], ['표지 고르고 영상 만들기', 'cover', p.rendered], ['유튜브에 올리기', 'publish', false]] : [];
   return h('div', { class: 'feedcols' }, h('div', {}, h('a', { class: 'ask', href: '#/new' }, face(), h('span', {}, '오늘은 어떤 플리 만들까요?'), h('i', { class: 'send' }, icon('up'))),
-    state.projects.map((x) => { const [label, tab] = next(x), j = jobsOf(x.id).find((q) => q.state === 'running'); return h('article', { class: 'post' }, h('header', {}, face(), h('div', {}, h('b', {}, x.title), h('small', {}, j ? `만드는 중: ${j.step}` : `${x.count}곡 중 ${x.picked}곡 골랐고, 안 고른 곡이 ${x.waiting}개 있어요`)), round('more', '작업 목록', jobsModal)),
+    state.projects.filter((x) => x.count).map((x) => { const [label, tab] = next(x), j = jobsOf(x.id).find((q) => q.state === 'running'); return h('article', { class: 'post' }, h('header', {}, face(), h('div', {}, h('b', {}, x.title), h('small', {}, j ? `만드는 중: ${j.step}` : `${x.count}곡 중 ${x.picked}곡 골랐고, 안 고른 곡이 ${x.waiting}개 있어요`)), h('button', { type: 'button', class: 'round solid', 'data-list': x.id, 'aria-label': `${x.title} 바로 듣기`, title: '바로 듣기', onclick: act(() => playList(x.id)) }, icon('play'))),
       h('a', { class: 'big', href: at(x, tab), 'aria-label': x.title }, x.cover ? h('img', { src: thumb(x), alt: `${x.title} 표지`, loading: 'lazy' }) : h('img', { class: 'dog', src: 'art/basset-sit.png', alt: '' })), h('footer', {}, link(label, at(x, tab), 'go'), tab === 'make' ? null : link('곡 더 만들기', at(x, 'make')), link('표지', at(x, 'cover')))); }),
+    state.projects.some((x) => !x.count) ? [h('h2', {}, '준비 중'), h('div', { class: 'soon' }, state.projects.filter((x) => !x.count).map((x) => h('a', { href: at(x, 'make') }, h('img', { src: thumb(x), alt: '' }), h('span', {}, h('b', {}, x.title), h('small', {}, soon(x))))))] : null,
     state.projects.length ? null : h('p', { class: 'lead' }, '위에 느낌을 적으면 첫 플리가 만들어져요.')),
   h('aside', {}, p ? [h('h2', {}, `다음 할 일: ${p.title}`), h('ol', { class: 'steps' }, steps.map(([t, tab, done]) => h('li', { class: done ? 'done' : '' }, h('a', { href: at(p, tab) }, t))))] : null,
     run ? h('div', { class: 'gap' }, h('h2', {}, '지금 만드는 중'), h('div', { class: 'job' }, h('b', {}, run.title), h('small', {}, run.step), h('progress', { max: 100, value: run.pct })), btn(`작업 ${live.length}개 보기`, jobsModal)) : null));
@@ -352,7 +379,9 @@ const page = () => { const m = location.hash.match(/^#\/p\/[\w-]+\/?(\w*)$/); re
 function side(tab, id) {
   const nav = [['#/', '피드', 'home', tab === 'feed'], ['#/new', '만들기', 'chat', tab === 'new'], ['#/refs', '참고 영상', 'star', tab === 'refs'], ['#/guide', '채널 키우기', 'chart', tab === 'guide']];
   $('#nav').replaceChildren(...nav.map(([href, t, i, on]) => h('a', { href, 'aria-current': on ? 'page' : null }, icon(i), t)));
-  $('#mine').replaceChildren(h('h2', {}, '내 플리'), ...state.projects.map((p) => h('a', { href: at(p, next(p)[1]), 'aria-current': p.id === id ? 'page' : null }, h('img', { src: thumb(p), alt: '' }), h('span', {}, h('b', {}, p.title), h('small', {}, jobsOf(p.id).some((j) => j.state === 'running') ? '만드는 중' : next(p)[0])))));
+  const item = (p) => h('a', { href: at(p, p.count ? next(p)[1] : 'make'), 'aria-current': p.id === id ? 'page' : null }, h('img', { src: thumb(p), alt: '' }), h('span', {}, h('b', {}, p.title), h('small', {}, p.count ? jobsOf(p.id).some((j) => j.state === 'running') ? `${p.count}곡, 만드는 중` : `${p.count}곡` : soon(p))));
+  const full = state.projects.filter((p) => p.count), empty = state.projects.filter((p) => !p.count);
+  $('#mine').replaceChildren(h('h2', {}, '내 플리'), ...full.map((p) => h('div', { class: 'mineitem' }, item(p), h('button', { type: 'button', class: 'round', 'data-list': p.id, 'aria-label': `${p.title} 바로 듣기`, title: '바로 듣기', onclick: act(() => playList(p.id)) }, icon('play')))), ...(empty.length ? [h('h2', { class: 'sub' }, '준비 중'), ...empty.map(item)] : []));
 }
 function showEngine() {
   const live = jobs.filter((j) => ['queued', 'running'].includes(j.state) && j.kind === 'generate'), el = $('#engine');
@@ -364,13 +393,14 @@ async function draw() {
   const tab = page(), id = location.hash.match(/^#\/p\/([\w-]+)/)?.[1];
   const [s, p] = await Promise.all([api('GET', 'state'), id ? api('GET', `projects/${id}`) : null]);
   if (tab !== page() || id !== location.hash.match(/^#\/p\/([\w-]+)/)?.[1]) return;
-  state = s; if (p) project = p; else if (project && playing?.pid !== project.id) project = null;
-  const locked = !!(id && rendering(id)), y = scrollY, opened = [...$main.querySelectorAll('details')].map((d) => d.open), typed = $main.querySelector('.chat textarea')?.value, scrolls = ['.tiles', '.queue'].map((q) => $main.querySelector(q)?.scrollTop ?? 0), old = $main.dataset.at === location.hash;
+  state = s; if (p) project = p; else project = null;
+  if (p && deck?.p.id === p.id) { if (!deck.out) deck.ids.push(...p.tracks.filter((x) => !deck.p.tracks.some((y) => y.id === x.id)).map((x) => x.id)); deck.p = p; }
+  const locked = !!(id && rendering(id)), y = scrollY, opened = [...$main.querySelectorAll('details')].map((d) => d.open), typed = $main.querySelector('.chat textarea')?.value, scrolls = ['.tiles'].map((q) => $main.querySelector(q)?.scrollTop ?? 0), old = $main.dataset.at === location.hash;
   document.body.dataset.p = ['new', 'make'].includes(tab) && !(tab === 'new' && !draft.busy && !draft.idea) ? 'make' : tab; document.body.classList.toggle('tabbed', !!id);
   const view = { feed, new: fresh, refs, guide, make: () => make(p), pick: () => pick(p), order: () => order(p, locked), cover: () => cover(p, locked), publish: () => publish(p, locked) }[tab]();
-  $main.replaceChildren(...[id ? h('div', { class: 'plhead' }, h('h1', {}, p.title), h('nav', { class: 'tabs', 'aria-label': '플리 단계' }, Object.entries(TABS).map(([k, t]) => h('a', { href: at(p, k), 'aria-current': k === tab ? 'page' : null }, t)))) : null, view].flat(2).filter(Boolean));
+  $main.replaceChildren(...[id ? h('div', { class: 'plhead' }, h('h1', {}, p.title), h('nav', { class: 'tabs', 'aria-label': '플리 단계' }, Object.entries(TABS).map(([k, t]) => p.tracks.length || k === 'make' ? h('a', { href: at(p, k), 'aria-current': k === tab ? 'page' : null }, t) : h('span', { class: 'off', title: '곡이 생기면 열려요' }, t)))) : null, view].flat(2).filter(Boolean));
   $main.dataset.at = location.hash;
-  if (old) { $main.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; }); ['.tiles', '.queue'].forEach((q, i) => { const e = $main.querySelector(q); if (e) e.scrollTop = scrolls[i]; }); const ta = $main.querySelector('.chat textarea'); if (ta && typed && tab === 'make' && !refining) ta.value = typed; }
+  if (old) { $main.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; }); ['.tiles'].forEach((q, i) => { const e = $main.querySelector(q); if (e) e.scrollTop = scrolls[i]; }); const ta = $main.querySelector('.chat textarea'); if (ta && typed && tab === 'make' && !refining) ta.value = typed; }
   scrollTo(0, old ? y : 0);
   const log = $('.log'); if (log) log.scrollTop = log.scrollHeight;
   side(tab, id); mark();
@@ -385,5 +415,12 @@ async function poll() {
   } catch { $('#engine').replaceChildren(h('b', {}, '연결이 끊겼어요'), h('small', {}, 'npm start로 다시 켜 주세요')); }
 }
 const show = () => draw().catch((x) => $main.replaceChildren(h('p', { class: 'lead' }, x.message), link('피드로 가기', '#/', 'go')));
-addEventListener('hashchange', () => { close(); lastOut = null; current = null; show(); });
-poll().then(() => { if (!state) show(); }); setInterval(poll, 3000);
+addEventListener('hashchange', () => { close(); lastOut = null; filter = 'all'; show(); });
+/** 새로고침해도 듣던 곡과 자리를 기억한다. 저절로 틀지는 않는다. */
+async function resume() {
+  const last = store('last'); if (!last || playing) return;
+  const p = await api('GET', `projects/${last.pid}`).catch(() => null), t = p?.tracks.find((x) => x.id === last.id); if (!t || playing) return;
+  deck = { p, out: false, ids: p.tracks.filter((x) => x.status !== 'rejected' || x.id === t.id).map((x) => x.id) }; playing = { ...t, pid: p.id }; startAt = last.t;
+  audio.preload = 'metadata'; audio.src = `/files/${p.id}/${t.file}`; mark();
+}
+poll().then(() => { if (!state) show(); }).then(resume); setInterval(poll, 3000);
