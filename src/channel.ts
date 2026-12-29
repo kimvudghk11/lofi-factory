@@ -18,6 +18,7 @@ export function toChannel(c: any, videos: any[], threads: any[]): Channel {
       title: v.snippet.title,
       thumb: v.snippet.thumbnails?.medium?.url ?? '',
       publishedAt: v.snippet.publishedAt,
+      publishAt: v.status.publishAt,
       privacy: v.status.privacyStatus,
       short: seconds(v.contentDetails.duration) <= 180,
       views: num(v.statistics?.viewCount),

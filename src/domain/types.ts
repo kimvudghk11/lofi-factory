@@ -134,6 +134,8 @@ export interface Video {
   title: string;
   thumb: string;
   publishedAt: string;
+  /** 예약해 둔 영상이 공개될 시각. */
+  publishAt?: string;
   privacy: string;
   short: boolean;
   views: number;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ago, clock, mins } from '../client/src/lib/format.ts';
-import { groupOf, nextStep, sortByFlow, videoOf, workLines } from '../client/src/lib/playlists.ts';
+import { focusOf, groupOf, nextStep, progressOf, sortByFlow, videoOf, workLines } from '../client/src/lib/playlists.ts';
 import { parseRoute, pathTo } from '../client/src/lib/route.ts';
 import type { Channel, Job, ProjectSummary, Track, Video } from '../src/domain/types.ts';
 
@@ -86,4 +86,26 @@ test('길이와 지난 시간을 읽기 쉽게 적는다', () => {
     [now + 5000, now - 5 * 60_000, now - 3 * 3_600_000, now - 50 * 3_600_000].map((at) => ago(at, now)),
     ['방금', '5분 전', '3시간 전', '2일 전'],
   );
+});
+
+test('공개 시각을 기다리는 영상은 예약 중, 공개된 영상은 게시 중이다', () => {
+  const video = { id: 'l', title: 'sunday stroll.', publishAt: '2027-01-03T13:00:00Z' };
+  assert.equal(groupOf(project(), [], channel({ ...video, privacy: 'private' })), 'booked');
+  assert.equal(groupOf(project(), [], channel({ ...video, privacy: 'public' })), 'up');
+});
+test('다음 할 일은 올리지 않은 플리 가운데 곡이 가장 많은 것으로 고른다', () => {
+  const list = [
+    project({ id: 'a', title: 'one.', count: 2 }),
+    project({ id: 'b', title: 'two.', count: 22 }),
+    project({ id: 'c', title: 'up.', count: 40 }),
+    project({ id: 'd', title: 'kept.', count: 30, keep: true }),
+  ];
+  assert.equal(focusOf(list, [], channel({ title: 'up.' }))?.id, 'b');
+  assert.equal(focusOf([], [], null), undefined);
+});
+test('작업 목록에 몇 곡 가운데 몇 번째인지 적는다', () => {
+  assert.equal(progressOf(job({ state: 'running', step: 'Waiting Room (10/11)' })), '11곡 중 10번째');
+  assert.equal(progressOf(job({ step: '22곡' })), '22곡');
+  assert.equal(progressOf(job({ kind: 'render', state: 'running', pct: 45.7 })), '45%');
+  assert.equal(progressOf(job({ kind: 'render', step: '영상' })), '');
 });

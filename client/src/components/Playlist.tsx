@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Video } from '../../../src/domain/types.ts';
 import { count } from '../lib/format.ts';
-import { workLines } from '../lib/playlists.ts';
+import { GROUPS, workLines, type Group } from '../lib/playlists.ts';
 import { load, save } from '../lib/storage.ts';
 import { player, playProject } from '../state/player.ts';
 import { coverUrl, studio } from '../state/studio.ts';
@@ -23,6 +23,8 @@ export function Cover({
   const stamp = studio.use((s) => s.stamp);
   return <img src={coverUrl(project, stamp)} alt={alt} className={className} loading="lazy" />;
 }
+
+export const StatusBadge = ({ group }: { group: Group }) => <span className={`status ${group}`}>{GROUPS[group]}</span>;
 
 /** 지금 만드는 곡과 영상의 진행률. */
 export function WorkStatus({ id }: { id: string }) {
@@ -79,12 +81,14 @@ export function Fold({
   title,
   size,
   closed,
+  tone,
   children,
 }: {
   id: string;
   title: string;
   size: number;
   closed?: boolean;
+  tone?: Group;
   children: ReactNode;
 }) {
   if (!size) return null;
@@ -98,6 +102,7 @@ export function Fold({
       }}
     >
       <summary>
+        {tone && <span className={`dot ${tone}`} />}
         {title}
         <i>{size}</i>
       </summary>

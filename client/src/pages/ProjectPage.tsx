@@ -30,7 +30,7 @@ function Actions({ project: p, locked, className }: TabProps & { className: stri
         </External>
       )}
       <Btn className={className} disabled={locked} run={() => setKeep(p.id, !p.keep)}>
-        {p.keep ? '보관함에서 꺼내기' : '보관'}
+        {p.keep ? '꺼내기' : '보관'}
       </Btn>
     </>
   );

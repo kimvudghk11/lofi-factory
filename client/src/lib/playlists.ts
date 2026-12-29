@@ -20,13 +20,28 @@ export const withStatus = (p: ProjectView, status: TrackStatus) => p.tracks.filt
 export const videoOf = (channel: Channel | null, p: Named): Video | undefined =>
   channel?.videos.find((v) => !v.short && v.title.toLowerCase().includes(p.title.toLowerCase()));
 
-export const GROUPS = { work: '작업 중', up: '유튜브에 올림', keep: '보관함', empty: '준비 중' };
+/** 플리의 상태. 왼쪽 목록, 피드, 표시가 모두 이 이름과 차례를 쓴다. */
+export const GROUPS = { work: '작업 중', booked: '예약 중', up: '게시 중', empty: '준비 중', keep: '보관 중' };
 export type Group = keyof typeof GROUPS;
+export const GROUP_KEYS = Object.keys(GROUPS) as Group[];
 /** 곡이 아직 없어도 만들 차례를 기다리거나 만드는 중이면 작업 중이다. */
 export function groupOf(p: ProjectSummary, jobs: Job[], channel: Channel | null): Group {
   if (p.keep) return 'keep';
-  if (videoOf(channel, p)) return 'up';
+  const video = videoOf(channel, p);
+  if (video) return video.publishAt && video.privacy !== 'public' ? 'booked' : 'up';
   return p.count || jobsOf(jobs, p.id).length ? 'work' : 'empty';
+}
+
+/** 다음에 손댈 플리. 곡이 많이 모인 것부터 끝낸다. */
+export const focusOf = (projects: ProjectSummary[], jobs: Job[], channel: Channel | null) =>
+  projects.filter((p) => ['work', 'empty'].includes(groupOf(p, jobs, channel))).sort((a, b) => b.count - a.count)[0] as
+    ProjectSummary | undefined;
+
+/** 작업의 곡 수. 만드는 중이면 몇 번째인지도 알려 준다. */
+export function progressOf(j: Job) {
+  if (j.kind === 'render') return j.state === 'running' ? `${Math.floor(j.pct)}%` : '';
+  const turn = /\((\d+)\/(\d+)\)$/.exec(j.step);
+  return turn ? `${turn[2]}곡 중 ${turn[1]}번째` : (/^\d+곡/.exec(j.step)?.[0] ?? '');
 }
 
 export interface WorkLine {

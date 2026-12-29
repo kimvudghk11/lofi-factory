@@ -1,14 +1,14 @@
 import type { ProjectSummary } from '../../../src/domain/types.ts';
 import { api } from '../lib/api.ts';
-import { count } from '../lib/format.ts';
-import { groupOf, GROUPS, isLive, nextStep, videoOf, type Group } from '../lib/playlists.ts';
+import { count, when } from '../lib/format.ts';
+import { GROUP_KEYS, groupOf, GROUPS, isLive, nextStep, videoOf } from '../lib/playlists.ts';
 import { pathTo, type Route } from '../lib/route.ts';
 import { poll, studio, wakeEngine } from '../state/studio.ts';
 import { closeModal, openModal, toast } from '../state/ui.ts';
 import { Press } from './Button.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { ModalActions } from './Modal.tsx';
-import { Cover, Fold, PlayProject, privacyOf, VideoBadge, WorkStatus } from './Playlist.tsx';
+import { Cover, Fold, PlayProject, privacyOf, WorkStatus } from './Playlist.tsx';
 
 const MENU: [href: string, label: string, icon: IconName, page: string][] = [
   ['#/', '피드', 'home', 'feed'],
@@ -26,7 +26,9 @@ function Item({ project: p, current }: { project: ProjectSummary; current: boole
   const line = !p.count
     ? '아직 곡이 없어요'
     : video
-      ? `${privacyOf(video)}, 조회 ${count(video.views)}회`
+      ? video.publishAt && video.privacy !== 'public'
+        ? `${when(video.publishAt)} 공개`
+        : `${privacyOf(video)}, 조회 ${count(video.views)}회`
       : `${p.count}곡`;
   return (
     <div className="mineitem">
@@ -37,7 +39,6 @@ function Item({ project: p, current }: { project: ProjectSummary; current: boole
           <small>{line}</small>
           <WorkStatus id={p.id} />
         </span>
-        {video && <VideoBadge video={video} />}
       </a>
       {p.count > 0 && <PlayProject project={p} />}
     </div>
@@ -107,10 +108,10 @@ export function Sidebar({ route }: { route: Route }) {
       </nav>
       <div className="mine">
         <h2>내 플리</h2>
-        {(Object.keys(GROUPS) as Group[]).map((g) => {
+        {GROUP_KEYS.map((g) => {
           const list = projects.filter((p) => groupOf(p, jobs, channel) === g);
           return (
-            <Fold key={g} id={`${g}s`} title={GROUPS[g]} size={list.length} closed={g === 'keep'}>
+            <Fold key={g} id={`${g}s`} title={GROUPS[g]} size={list.length} closed={g === 'keep'} tone={g}>
               {list.map((p) => (
                 <Item key={p.id} project={p} current={p.id === route.id} />
               ))}

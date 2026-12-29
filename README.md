@@ -22,7 +22,7 @@
 
 ```mermaid
 flowchart TB
-  UI["웹 화면<br/>vanilla JS"] --> API["로컬 서버<br/>Node 24 · TypeScript"]
+  UI["웹 화면<br/>React · Vite"] --> API["로컬 서버<br/>Node 24 · TypeScript"]
   API --> Idea["Claude Code<br/>느낌 → 제목, 영어 프롬프트"]
   API --> Q{"작업 큐"}
   Q -->|"곡 · GPU"| Ace["ACE-Step 1.5<br/>음악 생성"]
@@ -34,10 +34,20 @@ flowchart TB
   YT -->|"요즘 인기 있는 제목"| Idea
 ```
 
-서버와 화면에는 프레임워크를 쓰지 않았습니다. 실행에 필요한 npm 패키지는 `ffmpeg-static` 하나입니다.
+| 폴더 | 하는 일 |
+|---|---|
+| [client/src/pages](client/src/pages) | 화면마다 파일 하나 |
+| [client/src/components](client/src/components), [modals](client/src/modals) | 여러 화면이 함께 쓰는 조각과 창 |
+| [client/src/state](client/src/state) | 재생, 작업, 새 플리처럼 화면을 옮겨도 남는 상태 |
+| [client/src/lib](client/src/lib) | 주소, 상태 구분, 정렬, 표지 그리기 |
+| [src](src) | 서버, 작업 큐, 음악 엔진과 유튜브 연결 |
+| [src/domain](src/domain) | 파일이나 네트워크를 쓰지 않는 규칙. 타입은 화면과 서버가 함께 씁니다 |
+
+내 PC에서만 여는 앱이라 검색 노출이나 서버 렌더링이 필요 없고, 곡과 영상을 오래 만드는 서버가 이미 따로 있어서 Next.js 대신 React와 Vite를 골랐습니다. 서버는 Node 기본 기능으로 만들었습니다.
 
 ## 만들면서 푼 문제
 
+- **화면이 한 파일에 몰렸다.** 처음에는 빨리 써 보려고 바닐라 JS로 만들었는데, 기능이 늘면서 고칠 곳을 찾기 어려워졌습니다. React와 TypeScript로 옮기며 화면, 상태, 규칙을 나눴고, 옛 화면과 새 화면을 PC와 휴대폰 크기로 찍어 비교하며 똑같이 나오는지 확인했습니다. ([client/src](client/src))
 - **곡과 영상이 서로 기다렸다.** 처음에는 모든 작업이 한 줄이라, 영상 하나를 만들려면 남은 곡이 다 끝나야 했습니다. 곡은 GPU, 영상은 CPU를 쓰므로 줄을 둘로 나눠 동시에 돌립니다. 같은 종류는 메모리 때문에 하나씩만 합니다. ([server.ts](src/server.ts))
 - **게임하려고 엔진을 끄면 대기 목록이 사라졌다.** 엔진이 꺼진 것을 실패와 구분해서, 남은 곡은 기다리게 두고 다시 켜면 이어서 만듭니다. ([server.ts](src/server.ts))
 - **만든 곡을 전부 끝까지 확인하기 어렵다.** 초마다 음량을 재서 비었거나 끊긴 곡을 먼저 알려 주고, 곡 끝의 무음은 영상에서 잘라 냅니다. 좋은 곡인지는 판단하지 않습니다. ([quality.ts](src/domain/quality.ts))
@@ -60,6 +70,8 @@ npm start
 ```
 
 브라우저에서 http://127.0.0.1:4321 을 엽니다. 음원과 작업 내용은 `data/`에 저장되고 저장소에는 올라가지 않습니다. 포트는 `PORT`, 저장 위치는 `LOFI_DATA` 환경변수로 바꿉니다.
+
+화면을 고칠 때는 `npm start`를 켜 둔 채 다른 창에서 `npm run dev`를 실행하고 http://127.0.0.1:5173 을 엽니다. 고친 내용이 바로 보입니다.
 
 ## 음악 엔진
 
@@ -89,6 +101,9 @@ node scripts/youtube.mjs upload <플리 id> "2027-01-03 22:00"
 ```
 npm test
 npm run typecheck
+npm run format:check
 ```
+
+깃허브에 올릴 때마다 같은 검사와 빌드가 [자동으로](.github/workflows/check.yml) 돕니다.
 
 생성한 음악의 사용 권리와 AI 사용 표시는 각 서비스 약관과 공개할 플랫폼의 정책을 확인하세요.

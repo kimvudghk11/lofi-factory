@@ -38,10 +38,20 @@ interface PromptBoxProps {
   onChange: (text: string) => void;
   onSend: (text: string) => void;
   large?: boolean;
+  /** 한 줄로 납작하게. 화면 아래에 붙여 둘 때 쓴다. */
+  slim?: boolean;
   tools?: ReactNode;
 }
 /** Enter로 보내고 Shift+Enter로 줄을 바꾼다. 한글을 조합하는 중의 Enter는 무시한다. */
-export function PromptBox({ placeholder, value, onChange, onSend, large = false, tools }: PromptBoxProps) {
+export function PromptBox({
+  placeholder,
+  value,
+  onChange,
+  onSend,
+  large = false,
+  slim = false,
+  tools,
+}: PromptBoxProps) {
   const send = () => {
     const text = value.trim();
     if (text.length < 2) toast('느낌을 한 줄만 적어 주세요');
@@ -49,14 +59,14 @@ export function PromptBox({ placeholder, value, onChange, onSend, large = false,
   };
   return (
     <form
-      className={`prompt ${large ? 'large' : ''}`}
+      className={`prompt ${large ? 'large' : ''} ${slim ? 'slim' : ''}`}
       onSubmit={(e) => {
         e.preventDefault();
         send();
       }}
     >
       <textarea
-        rows={large ? 3 : 2}
+        rows={slim ? 1 : large ? 3 : 2}
         maxLength={300}
         placeholder={placeholder}
         aria-label={placeholder}
