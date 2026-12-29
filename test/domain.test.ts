@@ -44,6 +44,7 @@ test('AI 곡이 있을 때만 AI 고지를 넣는다', () => {
   assert.match(buildDescription(project([track('a', 'suno-paid')])), /0:00 a[\s\S]*generative AI/);
   assert.doesNotMatch(buildDescription(project([track('a')])), /generative AI/);
 });
+test('설명문에서 듣고 싶은 장르를 댓글로 받는다', () => assert.match(buildDescription(project([track('a')])), /genre or mood[\s\S]*comments/));
 test('권리 장부는 따옴표와 수식을 안전하게 쓴다', () => {
   const csv = buildRightsCsv(project([track('a', 'own', { name: '=1+1', note: 'say "hi"' })]));
   assert.ok(csv.includes(`"'=1+1"`) && csv.includes('"say ""hi"""'));

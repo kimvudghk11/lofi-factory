@@ -326,6 +326,10 @@ function cover(p, locked) {
 }
 
 // ---- 올리기
+const PINNED = `What should the next playlist sound like? 🎧
+Drop a genre, a mood or a moment below (rainy bus ride, late night coding, sunday cleaning...) and I'll pick from your comments.
+
+다음 플리는 어떤 느낌이면 좋을까요? 듣고 싶은 장르나 분위기를 댓글로 남겨 주세요. 골라서 만들어 볼게요!`;
 function publish(p, locked) {
   const save = (key) => act(async (e) => { await api('PATCH', `projects/${p.id}`, { [key]: e.target.value }); await draw(); toast('저장했어요'); });
   const genre = (p.direction?.base ?? 'jazzhop').split(',')[0].trim(), title = `${p.title} | ${genre} to work, study & relax`;
@@ -333,7 +337,7 @@ function publish(p, locked) {
   const go = { length: 'pick', rights: 'pick', proof: 'order', cover: 'cover', render: 'cover' };
   return h('div', { class: 'two' }, h('div', { class: 'stack' }, p.cover ? h('img', { class: 'hero', src: coverUrl(p), alt: '표지' }) : null, h('div', {}, h('b', {}, title), h('small', { style: 'display:block' }, '유튜브에서 이렇게 보여요')),
     p.rendered ? h('div', { class: 'line' }, link('긴 영상 받기', `/files/${p.id}/${p.rendered.playlist}`, 'go', { download: `${p.title.replace(/\W+/g, '-')}.mp4` }), p.rendered.shorts.map((s, i) => link(`쇼츠 ${i + 1}`, `/files/${p.id}/${s}`, '', { download: '' })), p.cover ? link('표지', `/files/${p.id}/${p.cover}`, '', { download: '' }) : null) : link('영상 만들러 가기', at(p, 'cover'), 'go'),
-    h('div', { class: 'line' }, btn('제목 복사', copy(title)), btn('설명문 복사', copy(p.description)), btn('태그 복사', copy(tags)), link('유튜브 스튜디오 열기', 'https://studio.youtube.com', '', { target: '_blank', rel: 'noreferrer' })),
+    h('div', { class: 'line' }, btn('제목 복사', copy(title)), btn('설명문 복사', copy(p.description)), btn('태그 복사', copy(tags)), btn('고정 댓글 복사', copy(PINNED)), link('유튜브 스튜디오 열기', 'https://studio.youtube.com', '', { target: '_blank', rel: 'noreferrer' })),
     h('p', { class: 'lead' }, '올릴 때 “AI 생성 콘텐츠” 질문에는 예를 골라 주세요. 처음에는 비공개로 올리고 확인하는 게 안전해요. 15분이 넘는 영상은 유튜브에서 전화번호를 인증해야 올라가요.')),
   h('div', { class: 'stack' }, h('h2', {}, '올리기 전 확인'), h('ul', { class: 'checks' }, p.checks.map((c) => h('li', { class: c.ok ? 'ok' : c.blocking ? '' : 'tip' }, c.label, c.ok ? null : h('small', {}, c.fix, go[c.id] ? h('a', { href: at(p, go[c.id]), style: 'margin-left:6px' }, '고치러 가기') : null)))),
     field('플리 제목', h('input', { value: p.title, maxlength: 60, disabled: locked, onchange: save('title') })), field('한 줄 소개(영어)', h('input', { value: p.line, maxlength: 200, disabled: locked, onchange: save('line') })),
