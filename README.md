@@ -21,7 +21,7 @@
 ## 구조
 
 ```mermaid
-flowchart LR
+flowchart TB
   UI["웹 화면<br/>vanilla JS"] --> API["로컬 서버<br/>Node 24 · TypeScript"]
   API --> Idea["Claude Code<br/>느낌 → 제목, 영어 프롬프트"]
   API --> Q{"작업 큐"}

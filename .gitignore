@@ -9,6 +9,7 @@
 !/web/
 !/test/
 !/scripts/
+!/docs/
 .env*
 *.key
 *.log
