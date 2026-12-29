@@ -3,8 +3,8 @@ import { createServer } from 'node:http';
 import { open, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { buildDescription } from './domain/timeline.ts';
-import { videoTitles } from './domain/title.ts';
+import { accepted, AI, buildDescription } from './domain/timeline.ts';
+import { videoTags, videoTitles } from './domain/title.ts';
 import type { Project } from './domain/types.ts';
 
 // 키와 로그인 정보는 저장소 밖에 둔다.
@@ -30,7 +30,7 @@ async function token(body: Record<string, string>): Promise<Record<string, strin
   if (!r.ok)
     throw new Error(
       j.error === 'invalid_grant'
-        ? '로그인이 만료됐어요. login을 다시 실행해 주세요.'
+        ? '유튜브 연결이 만료됐어요. 다시 연결해 주세요.'
         : `구글 로그인 오류: ${j.error} ${j.error_description ?? ''}`,
     );
   return j;
@@ -76,10 +76,25 @@ export async function login(show: (url: string) => void, email?: string, waitMs 
     const missing = SCOPES.filter((s) => !(t.scope ?? '').split(' ').includes(s));
     if (missing.length) throw new Error('권한 체크가 빠졌어요. 다시 로그인하면서 모두 체크해 주세요.');
     await writeFile(TOKEN, JSON.stringify({ refresh_token: t.refresh_token }), { mode: 0o600 });
+    cached = null;
   } finally {
     server.close();
   }
 }
+
+let connecting: Promise<string> | null = null;
+/** 로그인할 주소를 돌려주고, 결과는 뒤에서 기다린다. 여러 번 눌러도 기다리는 로그인은 하나다. */
+export const connect = () =>
+  (connecting ??= new Promise<string>((ok, fail) => {
+    login(ok)
+      .catch((e) => {
+        console.error(e.message);
+        fail(e);
+      })
+      .finally(() => {
+        connecting = null;
+      });
+  }));
 
 let cached: { value: string; until: number } | null = null;
 let asking: Promise<string> | null = null;
@@ -93,7 +108,7 @@ const access = () =>
 async function renew(): Promise<string> {
   const { refresh_token } = JSON.parse(
     await readFile(TOKEN, 'utf8').catch(() => {
-      throw new Error('먼저 login을 실행해 주세요.');
+      throw new Error('유튜브를 먼저 연결해 주세요.');
     }),
   );
   const t = await token({ ...(await client()), refresh_token, grant_type: 'refresh_token' });
@@ -101,6 +116,10 @@ async function renew(): Promise<string> {
   return cached.value;
 }
 
+const LIMITS: Record<string, string> = {
+  uploadLimitExceeded: '유튜브의 하루 업로드 한도를 채웠어요. 내일 다시 올려 주세요.',
+  quotaExceeded: '오늘 유튜브에 물어볼 수 있는 횟수를 다 썼어요. 내일 다시 해 주세요.',
+};
 export async function call(url: string, init: RequestInit = {}): Promise<Response> {
   const r = await fetch(url, {
     ...init,
@@ -111,7 +130,8 @@ export async function call(url: string, init: RequestInit = {}): Promise<Respons
     const e = (
       (await r.json().catch(() => null)) as { error?: { message?: string; errors?: { reason?: string }[] } } | null
     )?.error;
-    throw Object.assign(new Error(`유튜브 오류 ${r.status}: ${e?.errors?.[0]?.reason ?? ''} ${e?.message ?? ''}`), {
+    const reason = e?.errors?.[0]?.reason ?? '';
+    throw Object.assign(new Error(LIMITS[reason] ?? `유튜브 오류 ${r.status}: ${reason} ${e?.message ?? ''}`), {
       status: r.status,
     });
   }
@@ -120,63 +140,80 @@ export async function call(url: string, init: RequestInit = {}): Promise<Respons
 export const get = async (path: string, q: Record<string, string>) =>
   (await call(`https://www.googleapis.com/youtube/v3/${path}?${new URLSearchParams(q)}`)).json() as Promise<any>;
 
-/** '2027-01-03 22:00' 같은 한국 시간을 유튜브 예약 시각으로 바꾼다. */
+/** 예약 시각을 확인한다. 올리는 데 걸리는 시간이 있어서 30분은 남아 있어야 한다. */
 export function publishTime(text: string, now = Date.now()): string {
-  const m = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)$/.exec(text.trim()),
-    at = m ? Date.parse(`${m[1]}T${m[2]}:00+09:00`) : NaN;
-  if (!m || Number.isNaN(at) || new Date(at + 9 * 3600_000).toISOString().slice(0, 16) !== `${m[1]}T${m[2]}`)
-    throw new Error('예약 시간은 "2027-01-03 22:00"처럼 한국 시간으로 적어 주세요.');
+  const at = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(text) ? Date.parse(text) : NaN;
+  if (Number.isNaN(at)) throw new Error('예약 시간이 맞지 않아요.');
   if (at < now + 30 * 60_000) throw new Error('예약 시간은 지금부터 30분 뒤보다 늦어야 해요.');
   return new Date(at).toISOString();
 }
 
+interface Texts {
+  title: string;
+  description: string;
+}
 /** 언제나 비공개로 올린다. 사람이 시간을 정했을 때만 그때 공개되게 예약한다. */
-export function videoBody(p: Project, publishAt?: string) {
-  const genre = (p.direction?.base ?? 'jazzhop').split(',')[0].trim(),
-    titles = videoTitles(p),
+const body = (en: Texts, ko: Texts, tags: string[], publishAt?: string) => ({
+  snippet: { ...en, categoryId: '10', defaultLanguage: 'en', tags },
+  // 유튜브를 한국어로 쓰는 사람에게는 한국어 제목이 보인다.
+  localizations: { en, ko },
+  status: {
+    privacyStatus: 'private',
+    selfDeclaredMadeForKids: false,
+    containsSyntheticMedia: true,
+    ...(publishAt && { publishAt }),
+  },
+});
+export type VideoBody = ReturnType<typeof body>;
+
+export function videoBody(p: Project, publishAt?: string): VideoBody {
+  const { en, ko } = videoTitles(p),
     description = buildDescription(p);
-  return {
-    snippet: {
+  return body({ title: en, description }, { title: ko, description }, videoTags(p), publishAt);
+}
+/** 쇼츠 n번은 고른 곡 가운데 n번째 곡이다. 긴 영상이 올라가 있으면 주소를 함께 적는다. */
+export function shortBody(p: Project, n: number, titles: { en: string; ko: string }, publishAt?: string): VideoBody {
+  const song = accepted(p)[n - 1]?.name ?? p.title,
+    ai = accepted(p).some((t) => AI.has(t.source)),
+    link = p.uploads?.long && `https://youtu.be/${p.uploads.long}`;
+  const lines = (...all: (string | false | undefined)[]) => all.filter((x) => typeof x === 'string').join('\n');
+  return body(
+    {
       title: titles.en,
-      description,
-      categoryId: '10',
-      defaultLanguage: 'en',
-      tags: [
-        ...new Set([
-          'lofi',
-          'jazzhop',
-          'lofi jazz',
-          genre,
-          'study music',
-          'work music',
-          'chill beats',
-          'instrumental',
-          'playlist',
-        ]),
-      ],
+      description: lines(
+        `"${song}" from ${p.title}`,
+        link && `Full playlist: ${link}`,
+        '',
+        'Drop a genre in the comments and it could be the next playlist.',
+        ai && 'Music made with generative AI.',
+      ),
     },
-    // 유튜브를 한국어로 쓰는 사람에게는 한국어 제목이 보인다.
-    localizations: { en: { title: titles.en, description }, ko: { title: titles.ko, description } },
-    status: {
-      privacyStatus: 'private',
-      selfDeclaredMadeForKids: false,
-      containsSyntheticMedia: true,
-      ...(publishAt && { publishAt }),
+    {
+      title: titles.ko,
+      description: lines(
+        `${p.title} 중에서 "${song}"`,
+        link && `전체 플레이리스트: ${link}`,
+        '',
+        '듣고 싶은 장르를 댓글로 남겨 주시면 다음 플리가 될 수 있어요.',
+        ai && '생성형 AI로 만든 음악이에요.',
+      ),
     },
-  };
+    ['lofi shorts', ...videoTags(p)],
+    publishAt,
+  );
 }
 
 /** 끊기면 유튜브가 받은 곳부터 이어서 올린다. */
 export async function upload(
   file: string,
-  body: { status?: { publishAt?: string } },
+  body: VideoBody,
   progress: (pct: number) => void = () => {},
 ): Promise<string> {
   const f = await open(file);
   try {
     const { size } = await f.stat();
     const start = await call(
-      `https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status,localizations&notifySubscribers=${!!body.status?.publishAt}`,
+      `https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status,localizations&notifySubscribers=${!!body.status.publishAt}`,
       {
         method: 'POST',
         body: JSON.stringify(body),

@@ -21,7 +21,7 @@ export function formatTimestamp(sec: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
 }
 
-const AI = new Set(['suno-paid', 'suno-free', 'stable-audio', 'ace-step']);
+export const AI = new Set(['suno-paid', 'suno-free', 'stable-audio', 'ace-step']);
 
 const REQUEST =
   'Got a genre or mood in mind? Leave it in the comments and it could be the next playlist.\nInstagram: https://www.instagram.com/woofgroove.official';

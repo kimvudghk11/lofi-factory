@@ -72,7 +72,11 @@ const listen = async (s: Server) => {
 };
 const PNG = Buffer.from('89504e470d0a1a0a00', 'hex');
 
-let holdRender: Promise<void> | undefined;
+let holdRender: Promise<void> | undefined,
+  holdUpload: Promise<void> | undefined,
+  failUpload = false,
+  failThumb = false;
+const sent: { file: string; body: any }[] = [];
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'lofi-test-'));
   server = createApp(await new Store(root).load(), {
@@ -85,7 +89,7 @@ before(async () => {
       renderShorts: async () => ['short-1.mp4'],
       render: async () => {
         await holdRender;
-        return { playlist: 'playlist.mp4', shorts: [], seconds: 1 };
+        return { playlist: 'playlist.mp4', shorts: ['short-1.mp4'], seconds: 1 };
       },
     },
     generators: { 'ace-step': gen, 'stable-audio': gen },
@@ -103,6 +107,18 @@ before(async () => {
     channel: async () => {
       if (failAsk) throw new Error('로그인이 만료됐어요');
       return { title: 'ch', subscribers: 1, videos: [], comments: [], at: 0 };
+    },
+    youtube: {
+      connect: async () => 'https://accounts.google.com/x',
+      upload: async (file, body) => {
+        await holdUpload;
+        if (failUpload) throw new Error('하루 한도');
+        sent.push({ file, body });
+        return `vid${sent.length}`;
+      },
+      setThumbnail: async () => {
+        if (failThumb) throw new Error('너무 커요');
+      },
     },
     trends: async () => ['groovy cafe jazz (900 views/day)'],
     ask: async (feeling, current, context) => {
@@ -501,4 +517,83 @@ test('제목은 100자를 넘지 않고, 넘치면 뒤쪽부터 뺀다', () => {
     enFor: 'y'.repeat(40),
   });
   assert.ok(long.en.length <= 100 && long.en.includes('playlist name') && !long.en.includes('yy'));
+});
+
+/** 영상까지 만들어 올릴 준비가 된 플리. */
+const readyProject = async () => {
+  const p = await newProject();
+  await call('PATCH', `/api/projects/${p.id}`, { line: 'slow down.' });
+  await call('POST', `/api/projects/${p.id}/cover`, PNG);
+  await call('POST', `/api/projects/${p.id}/generate`, { engine: 'ace-step', count: 30 });
+  await settle();
+  await call('POST', `/api/projects/${p.id}/autopick`);
+  await call('POST', `/api/projects/${p.id}/render`);
+  await settle();
+  return p.id as string;
+};
+const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+const short = { what: 'short-1', ko: '쇼츠', en: 'short' };
+
+test('긴 영상을 먼저 올리고 쇼츠에 그 주소를 적으며, 두 번 올리지 않는다', async () => {
+  const id = await readyProject(),
+    up = (items: unknown) => call('POST', `/api/projects/${id}/upload`, { items });
+  for (const items of [
+    [],
+    [{ what: 'short-9' }],
+    [{ what: 'short-2', ko: 'a', en: 'a' }],
+    [{ what: 'short-1' }],
+    [{ what: 'long', at: '내일' }],
+    [{ what: 'long' }, { what: 'long' }],
+    [
+      { ...short, at: day(1) },
+      { what: 'long', at: day(2) },
+    ],
+    [{ ...short, at: day(1) }, { what: 'long' }],
+  ])
+    assert.equal((await up(items)).status, 400, JSON.stringify(items));
+  sent.length = 0;
+  let go = () => {};
+  holdUpload = new Promise((r) => (go = r));
+  const at = day(1);
+  assert.equal(
+    (
+      await up([
+        { ...short, at: day(2) },
+        { what: 'long', at },
+      ])
+    ).json.jobs.length,
+    2,
+  );
+  assert.equal((await up([{ what: 'long' }])).status, 409);
+  assert.equal((await call('PATCH', `/api/projects/${id}`, { title: 'x' })).status, 409);
+  go();
+  holdUpload = undefined;
+  assert.equal((await settle()).state, 'done');
+  assert.match(sent[0].file, /playlist\.mp4$/);
+  assert.equal(sent[0].body.status.publishAt, at);
+  assert.match(sent[1].file, /short-1\.mp4$/);
+  assert.match(sent[1].body.snippet.description, /youtu\.be\/vid1/);
+  assert.deepEqual((await call('GET', `/api/projects/${id}`)).json.uploads, { long: 'vid1', 'short-1': 'vid2' });
+  assert.equal((await up([{ what: 'long' }])).status, 409);
+});
+test('긴 영상을 못 올리면 쇼츠도 멈추고, 표지만 실패하면 영상은 다시 올리지 않는다', async () => {
+  const id = await readyProject(),
+    up = (items: unknown) => call('POST', `/api/projects/${id}/upload`, { items });
+  sent.length = 0;
+  failUpload = true;
+  await up([{ what: 'long' }]);
+  assert.match((await settle()).error, /하루 한도/);
+  await up([{ what: 'long' }, short]);
+  assert.match((await settle()).error, /긴 영상이 올라가지 않아서/);
+  assert.equal(sent.length, 0);
+  failUpload = false;
+  failThumb = true;
+  await up([{ what: 'long' }]);
+  assert.match((await settle()).error, /표지를 넣지 못했어요/);
+  failThumb = false;
+  assert.equal((await up([{ what: 'long' }])).status, 409);
+  assert.equal(sent.length, 1);
+});
+test('유튜브 로그인 주소를 준다', async () => {
+  assert.equal((await call('POST', '/api/youtube/login')).json.url, 'https://accounts.google.com/x');
 });

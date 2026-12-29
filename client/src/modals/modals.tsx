@@ -189,8 +189,8 @@ function JobList() {
   return [...live, ...ended].map((j) => {
     const line = {
       queued: j.local && !engineOn ? '엔진을 켜면 이어서 만들어요' : `기다리는 중: ${j.step}`,
-      running: j.step,
-      done: j.kind === 'render' ? '영상을 만들었어요' : '곡을 만들었어요',
+      running: j.kind === 'upload' ? `${j.step} 올리는 중` : j.step,
+      done: { render: '영상을 만들었어요', generate: '곡을 만들었어요', upload: `${j.step} 올렸어요` }[j.kind],
       failed: `실패: ${j.error}`,
       canceled: '뺐어요',
     }[j.state];
@@ -199,7 +199,7 @@ function JobList() {
         <b>{j.title}</b>
         <small>{line}</small>
         {j.state === 'running' && <progress max={100} value={j.pct} />}
-        {isLive(j) && !(j.kind === 'render' && j.state === 'running') && (
+        {isLive(j) && !(j.kind !== 'generate' && j.state === 'running') && (
           <Btn
             run={async () => {
               await api('DELETE', `jobs/${j.id}`);

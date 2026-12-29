@@ -1,4 +1,5 @@
 import { External } from '../components/Button.tsx';
+import { Connect } from '../modals/upload.tsx';
 import { videoLine, watchUrl } from '../components/Playlist.tsx';
 import { ago, count } from '../lib/format.ts';
 import { studio } from '../state/studio.ts';
@@ -11,6 +12,7 @@ export function ChannelPage() {
       <div className="wait">
         <img src="art/basset-sit.png" alt="" />
         <p>{error || '유튜브에서 가져오는 중이에요.'}</p>
+        {error && <Connect />}
       </div>
     );
   const { videos } = channel,
@@ -25,6 +27,7 @@ export function ChannelPage() {
     <>
       <div className="title">
         <h1>내 채널</h1>
+        {error && <Connect />}
         <External className="btn" href="https://studio.youtube.com">
           유튜브 스튜디오
         </External>

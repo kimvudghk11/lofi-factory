@@ -81,6 +81,16 @@ export interface Rendered {
   seconds: number;
 }
 
+export const UPLOADS = ['long', 'short-1', 'short-2', 'short-3'] as const;
+export type UploadKey = (typeof UPLOADS)[number];
+/** 유튜브에 올릴 것 하나. 시간(at)이 없으면 비공개로만 올린다. 제목은 쇼츠만 따로 적는다. */
+export interface UploadItem {
+  what: UploadKey;
+  at?: string;
+  ko?: string;
+  en?: string;
+}
+
 export interface Project {
   id: string;
   createdAt: string;
@@ -100,6 +110,8 @@ export interface Project {
   chat?: Turn[];
   /** 유튜브에 올릴 제목. 보는 사람의 언어에 맞춰 하나가 보인다. */
   titles?: { ko: string; en: string };
+  /** 유튜브에 올린 영상의 번호. 여기에 있으면 다시 올리지 않는다. */
+  uploads?: Partial<Record<UploadKey, string>>;
   /** 켜 두면 목표 길이의 2배가 모일 때까지 무료 엔진으로 곡을 채운다. */
   auto?: boolean;
   autoError?: string;
@@ -119,7 +131,7 @@ export interface Job {
   id: string;
   projectId: string;
   title: string;
-  kind: 'render' | 'generate';
+  kind: 'render' | 'generate' | 'upload';
   pct: number;
   step: string;
   state: 'queued' | 'running' | 'done' | 'failed' | 'canceled';

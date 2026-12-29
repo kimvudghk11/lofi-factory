@@ -9,7 +9,8 @@ import * as realMedia from './media.ts';
 import { generators as realGenerators, type Engine, type Generator } from './generators.ts';
 import { askClaude, toDirection, toPitch } from './ideas.ts';
 import { trends } from './trends.ts';
-import { channelNow } from './channel.ts';
+import { channelNow, forgetChannel } from './channel.ts';
+import * as realYoutube from './youtube.ts';
 import { engineOn, startEngine, stopEngine } from './engine.ts';
 import { pitchTitles, videoTitles } from './domain/title.ts';
 import { buildProfile, buildPrompts, directionPrompts, guessTags, SOUNDS, TAGS, tracksNeeded } from './domain/style.ts';
@@ -18,6 +19,7 @@ import { publishChecks } from './domain/checks.ts';
 import { findIssues, toLevels } from './domain/quality.ts';
 import {
   SOURCES,
+  UPLOADS,
   type Channel,
   type ChannelReply,
   type Context,
@@ -33,6 +35,8 @@ import {
   type Track,
   type TrackPrompt,
   type TrackStatus,
+  type UploadItem,
+  type UploadKey,
 } from './domain/types.ts';
 
 class HttpError extends Error {
@@ -95,6 +99,34 @@ const soundList = (v: unknown) => {
     throw bad('소리 방향을 하나 이상 고른다');
   return [...new Set(v as string[])];
 };
+
+/** 올릴 것 목록. 긴 영상이 언제나 먼저 올라가야 쇼츠에 주소를 적을 수 있다. */
+function uploadList(v: unknown, p: Project): UploadItem[] {
+  if (!Array.isArray(v) || !v.length) throw bad('올릴 영상을 하나 이상 골라 주세요.');
+  const items = v.map((x): UploadItem => {
+    const what = x?.what as UploadKey;
+    if (!UPLOADS.includes(what)) throw bad('모르는 영상이에요.');
+    if (p.uploads?.[what]) throw new HttpError(409, '이미 올린 영상이에요.');
+    if (what !== 'long' && !p.rendered?.shorts.includes(`${what}.mp4`)) throw bad('그 쇼츠는 아직 없어요.');
+    let at: string | undefined;
+    try {
+      at = x.at ? realYoutube.publishTime(String(x.at)) : undefined;
+    } catch (e) {
+      throw bad((e as Error).message);
+    }
+    return {
+      what,
+      at,
+      ...(what === 'long' ? {} : { ko: text(x.ko, 100, '한국어 제목', 1), en: text(x.en, 100, '영어 제목', 1) }),
+    };
+  });
+  if (new Set(items.map((x) => x.what)).size !== items.length) throw bad('같은 영상이 두 번 있어요.');
+  items.sort((a, b) => UPLOADS.indexOf(a.what) - UPLOADS.indexOf(b.what));
+  const long = items.find((x) => x.what === 'long');
+  if (long && items.some((x) => x !== long && x.at && (!long.at || x.at < long.at)))
+    throw bad('쇼츠는 긴 영상보다 늦게 공개되게 해 주세요.');
+  return items;
+}
 
 const whyList = (v: unknown) => {
   if (!Array.isArray(v) || v.some((x) => !WHY.includes(x))) throw bad('모르는 이유가 있어요');
@@ -188,6 +220,7 @@ export interface Deps {
   ask?(feeling: string, current?: Direction, context?: Context): Promise<Idea>;
   trends?(): Promise<string[]>;
   channel?(): Promise<Channel>;
+  youtube?: Pick<typeof realYoutube, 'upload' | 'setThumbnail' | 'connect'>;
   engine?: { start(): void; stop(): Promise<void> };
 }
 
@@ -198,6 +231,14 @@ const realDeps: Deps = {
   ask: askClaude,
   trends,
   channel: channelNow,
+  youtube: {
+    ...realYoutube,
+    async upload(...args) {
+      const id = await realYoutube.upload(...args);
+      forgetChannel();
+      return id;
+    },
+  },
   engine: { start: startEngine, stop: stopEngine },
   async title(id) {
     const r = await fetch(
@@ -308,7 +349,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     }
   }
 
-  /** 곡은 그래픽카드를, 영상은 CPU를 쓰니 두 줄로 나눠 함께 한다. 같은 종류끼리는 한 번에 하나씩 한다. */
+  /** 곡은 그래픽카드를, 영상은 CPU를, 올리기는 인터넷을 쓰니 세 줄로 나눠 함께 한다. 같은 종류끼리는 한 번에 하나씩 한다. */
   function start(
     p: Project,
     kind: Job['kind'],
@@ -439,6 +480,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
   const timer = setInterval(() => {
     void drain('generate');
     void drain('render');
+    void drain('upload');
     void autopilot().catch(console.error);
   }, deps.autoMs ?? 5000);
   timer.unref();
@@ -483,6 +525,14 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     if (route === 'GET jobs')
       return { jobs: showJobs(), engineOn: (await deps.engineOn?.()) ?? null } satisfies JobsReply;
     if (route === 'GET youtube') return youtube();
+    if (route === 'POST youtube/:id' && id === 'login') {
+      if (!deps.youtube) throw bad('유튜브를 연결할 수 없어요.');
+      return {
+        url: await deps.youtube.connect().catch((e) => {
+          throw new HttpError(502, (e as Error).message);
+        }),
+      };
+    }
     if (route === 'POST engine') {
       if (!deps.engine) throw bad('음악 엔진을 다룰 수 없어요');
       if ((await readJson(req)).on === true) {
@@ -502,7 +552,8 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     if (route === 'DELETE jobs/:id') {
       const j = jobs.find((x) => x.id === id);
       if (!j || !['queued', 'running'].includes(j.state)) throw new HttpError(404, '멈출 작업이 없다');
-      if (j.kind === 'render' && j.state === 'running') throw bad('영상 만들기는 중간에 멈출 수 없다');
+      if (j.kind !== 'generate' && j.state === 'running')
+        throw bad('영상을 만들거나 올리는 일은 중간에 멈출 수 없어요.');
       j.state = 'canceled';
       const p = store.projects.get(j.projectId);
       if (j.auto && p) {
@@ -576,8 +627,11 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     if (!p) throw new HttpError(404, '플리가 없다');
     if (req.method === 'GET' && !sub) return view(p);
     // 영상을 만드는 도중 곡 목록이 바뀌면 설명문의 시간이 어긋난다. 곡을 만드는 동안에는 고를 수 있다.
-    if (active().some((j) => j.kind === 'render' && j.projectId === p.id))
-      throw new HttpError(409, '작업이 끝난 뒤 바꾼다');
+    const busy = () => {
+      if (active().some((j) => j.kind !== 'generate' && j.projectId === p.id))
+        throw new HttpError(409, '영상을 만들거나 올리는 중이에요. 끝난 뒤에 바꿔 주세요.');
+    };
+    busy();
 
     if (route === 'PATCH projects/:id') {
       const b = await readJson(req);
@@ -760,6 +814,38 @@ export function createApp(store: Store, deps: Deps = realDeps) {
           await store.saveProject(p);
         }),
       };
+    }
+    if (route === 'POST projects/:id/upload') {
+      const yt = deps.youtube,
+        done = p.rendered;
+      if (!yt) throw bad('유튜브를 연결할 수 없어요.');
+      if (!done) throw bad('영상을 먼저 만들어 주세요.');
+      const wrong = publishChecks(p, others(p)).find((c) => c.blocking && !c.ok);
+      if (wrong) throw bad(wrong.fix);
+      const items = uploadList((await readJson(req)).items, p),
+        withLong = items[0].what === 'long';
+      busy(); // 요청을 읽는 사이 다른 창에서 먼저 눌렀을 수 있다
+      const send = ({ what, at, ko = '', en = '' }: UploadItem) => {
+        const n = UPLOADS.indexOf(what);
+        return start(p, 'upload', n ? `쇼츠 ${n}` : '긴 영상', async (j) => {
+          if (withLong && n && !p.uploads?.long) throw new Error('긴 영상이 올라가지 않아서 쇼츠도 멈췄어요.');
+          const id = await yt.upload(
+            join(store.dir(p.id), n ? `${what}.mp4` : done.playlist),
+            n ? realYoutube.shortBody(p, n, { ko, en }, at) : realYoutube.videoBody(p, at),
+            (pct) => {
+              j.pct = pct;
+            },
+          );
+          // 표지를 넣다가 실패해도 영상이 또 올라가지 않게 먼저 적어 둔다.
+          p.uploads = { ...p.uploads, [what]: id };
+          await store.saveProject(p);
+          if (!n && p.cover)
+            await yt.setThumbnail(id, join(store.dir(p.id), p.cover)).catch((e) => {
+              throw new Error(`영상은 올렸는데 표지를 넣지 못했어요. ${(e as Error).message}`);
+            });
+        });
+      };
+      return { jobs: items.map(send) };
     }
     if (route === 'POST projects/:id/render') {
       const cover = p.cover;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { videoTags } from '../../../src/domain/title.ts';
 import type { Check, ProjectView } from '../../../src/domain/types.ts';
 import { Btn, External, LinkBtn, Press } from '../components/Button.tsx';
 import { SaveField } from '../components/Field.tsx';
@@ -8,14 +9,14 @@ import { Face, videoLine, watchUrl } from '../components/Playlist.tsx';
 import { api } from '../lib/api.ts';
 import { coverFile, drawDesigns, markUsed, paintCover, type Design } from '../lib/cover.ts';
 import { mins } from '../lib/format.ts';
-import { rendering, videoOf, withStatus } from '../lib/playlists.ts';
+import { rendering, uploading, videoOf, withStatus } from '../lib/playlists.ts';
 import { pathTo, type Tab } from '../lib/route.ts';
 import { openRender, sendShortArt } from '../modals/modals.tsx';
+import { Connect, leftToUpload, openUpload } from '../modals/upload.tsx';
 import { coverUrl, poll, refresh, renewCovers, studio } from '../state/studio.ts';
 import { attempt, closeModal, openModal, toast } from '../state/ui.ts';
 import type { TabProps } from './ProjectPage.tsx';
 
-const STUDIO_URL = 'https://studio.youtube.com';
 const PINNED = `What should the next playlist sound like? 🎧
 Drop a genre, a mood or a moment below (rainy bus ride, late night coding, sunday cleaning...) and I'll pick from your comments.
 
@@ -55,20 +56,21 @@ function Tip({
 
 /** 지금 할 일 하나만 크게 보여 준다. */
 function NowDo({ project: p, details }: { project: ProjectView; details: RefObject<HTMLDetailsElement | null> }) {
-  const job = rendering(
-      studio.use((s) => s.jobs),
-      p.id,
-    ),
-    video = videoOf(
-      studio.use((s) => s.channel),
-      p,
-    );
+  const jobs = studio.use((s) => s.jobs),
+    channel = studio.use((s) => s.channel),
+    offline = studio.use((s) => s.channelError),
+    job = rendering(jobs, p.id),
+    [sending, ...waiting] = uploading(jobs, p.id),
+    video = channel?.videos.find((v) => v.id === p.uploads?.long) ?? videoOf(channel, p),
+    left = p.rendered ? leftToUpload(p, video) : [],
+    last = jobs.filter((j) => j.projectId === p.id && j.kind === 'upload').at(-1);
   const todo = p.checks.filter((c) => !c.ok && c.id !== 'render'),
     picked = withStatus(p, 'accepted').length;
   const say = (title: string, text: string, action: ReactNode) => (
     <section className="nowdo">
       <h2>{title}</h2>
       <p>{text}</p>
+      {last?.state === 'failed' && <p className="warn">올리지 못했어요. {last.error}</p>}
       {action}
       {!video && todo.map((c) => <Tip key={c.id} project={p} check={c} details={details} />)}
     </section>
@@ -79,12 +81,25 @@ function NowDo({ project: p, details }: { project: ProjectView; details: RefObje
       job.state === 'running' ? job.step : '앞 영상이 끝나면 저절로 시작해요.',
       <progress max={100} value={job.pct} />,
     );
+  if (sending)
+    return say(
+      '유튜브에 올리고 있어요',
+      `${sending.step}${waiting.length ? `, 다음은 ${waiting.map((j) => j.step).join(', ')}` : ''}. 다른 화면을 봐도 괜찮아요.`,
+      <progress max={100} value={sending.pct} />,
+    );
+  // 연결이 끊기면 이미 올렸는지 알 수 없으니 먼저 연결한다.
+  if (p.rendered && offline && left.length) return say('유튜브를 연결해 주세요', offline, <Connect />);
   if (video)
     return say(
       '유튜브에 올라가 있어요',
       videoLine(video),
       <div className="line">
-        <External className="btn go" href={watchUrl(video.id)}>
+        {left.length > 0 && (
+          <Btn className="go" run={() => openUpload(p, left)}>
+            쇼츠 {left.length}개 올리기
+          </Btn>
+        )}
+        <External className={`btn ${left.length ? '' : 'go'}`} href={watchUrl(video.id)}>
           유튜브에서 보기
         </External>
         {!p.rendered && (
@@ -97,11 +112,11 @@ function NowDo({ project: p, details }: { project: ProjectView; details: RefObje
   if (p.rendered)
     return say(
       todo.some((c) => c.blocking) ? '올리기 전에 고칠 게 있어요' : '올릴 준비가 됐어요',
-      `${mins(p.rendered.seconds)}짜리 영상과 쇼츠 ${p.rendered.shorts.length}개가 있어요. AI 사용은 예, 아동용은 아니요로 골라 주세요.`,
+      `${mins(p.rendered.seconds)}짜리 영상과 쇼츠 ${p.rendered.shorts.length}개가 있어요. 공개할 시간을 정하면 앱이 올려요.`,
       <div className="line">
-        <External className="btn go" href={STUDIO_URL}>
-          유튜브 스튜디오 열기
-        </External>
+        <Btn className="go" disabled={!channel || todo.some((c) => c.blocking)} run={() => openUpload(p, left)}>
+          유튜브에 올리기
+        </Btn>
         <Btn className="plain" run={() => openRender(p)}>
           영상 다시 만들기
         </Btn>
@@ -148,28 +163,11 @@ const Take = ({ label, text, href, as }: { label: string; text: string; href: st
   </a>
 );
 function ForYoutube({ project: p }: { project: ProjectView }) {
-  const genre = (p.direction?.base ?? 'jazzhop').split(',')[0].trim(),
-    { ko, en } = p.titles,
+  const { ko, en } = p.titles,
     name = p.title.replace(/\W+/g, '-').replace(/-$/, '');
-  const tags = [
-    ...new Set([
-      'lofi',
-      'jazzhop',
-      'lofi jazz',
-      genre,
-      'study music',
-      'work music',
-      'chill beats',
-      'instrumental',
-      'playlist',
-      '로파이',
-      '재즈힙합',
-      '공부할 때 듣는 음악',
-    ]),
-  ].join(', ');
   return (
-    <section>
-      <h2>유튜브에 넣을 것</h2>
+    <details className="box">
+      <summary>직접 올릴 때 쓸 파일과 글</summary>
       <div className="gives">
         {p.rendered && (
           <Take
@@ -190,10 +188,10 @@ function ForYoutube({ project: p }: { project: ProjectView }) {
         <Paste label="제목" text={en} />
         {ko !== en && <Paste label="한국어" text={ko} />}
         <Paste label="설명" text={p.description} />
-        <Paste label="태그" text={tags} />
+        <Paste label="태그" text={videoTags(p).join(', ')} />
         <Paste label="댓글" text={PINNED} />
       </div>
-    </section>
+    </details>
   );
 }
 

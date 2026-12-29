@@ -35,6 +35,8 @@ export async function poll() {
     const before = studio.get();
     studio.set({ jobs, engineOn, offline: false });
     if (before.offline || signature(before.jobs) !== signature(jobs)) await refresh();
+    const sent = (all: Job[]) => all.filter((j) => j.kind === 'upload' && j.state === 'done').length;
+    if (sent(jobs) > sent(before.jobs)) void syncChannel();
   } catch {
     studio.set({ offline: true });
   }

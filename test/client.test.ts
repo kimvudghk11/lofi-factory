@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ago, clock, mins } from '../client/src/lib/format.ts';
 import { focusOf, groupOf, nextStep, progressOf, sortByFlow, videoOf, workLines } from '../client/src/lib/playlists.ts';
+import { longSlot, shortSlots, toInput } from '../client/src/lib/schedule.ts';
 import { parseRoute, pathTo } from '../client/src/lib/route.ts';
 import type { Channel, Job, ProjectSummary, Track, Video } from '../src/domain/types.ts';
 
@@ -108,4 +109,24 @@ test('작업 목록에 몇 곡 가운데 몇 번째인지 적는다', () => {
   assert.equal(progressOf(job({ step: '22곡' })), '22곡');
   assert.equal(progressOf(job({ kind: 'render', state: 'running', pct: 45.7 })), '45%');
   assert.equal(progressOf(job({ kind: 'render', step: '영상' })), '');
+});
+
+test('이미 예약한 영상을 피해 공개 시간을 고른다', () => {
+  const now = new Date(2026, 11, 30, 5),
+    v = (short: boolean, ...d: [number, number, number, number]) =>
+      ({ short, publishAt: new Date(...d).toISOString() }) as Video;
+  const videos = [v(false, 2027, 0, 1, 22), v(false, 2027, 0, 3, 22), v(true, 2027, 0, 4, 7)];
+  assert.equal(toInput(longSlot([], now)), '2026-12-31T22:00');
+  assert.equal(toInput(longSlot(videos, now)), '2027-01-05T22:00');
+  assert.deepEqual(shortSlots(videos, 2, new Date(2027, 0, 3, 22), now).map(toInput), [
+    '2027-01-05T07:00',
+    '2027-01-06T07:00',
+  ]);
+});
+test('여러 개를 올려도 진행 상황은 한 줄로 보여 준다', () => {
+  const jobs = [
+    job({ kind: 'upload', step: '쇼츠 1', local: false }),
+    job({ kind: 'upload', state: 'running', step: '긴 영상', pct: 31.9, local: false }),
+  ];
+  assert.deepEqual(workLines(jobs, 'a', true), [{ text: '긴 영상 올리는 중 31%', pct: 31.9 }]);
 });

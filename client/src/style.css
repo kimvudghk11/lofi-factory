@@ -2462,3 +2462,60 @@ body[data-p='pick'] .plhead {
   font-style: normal;
   color: var(--soft);
 }
+
+/* 유튜브에 올리기 */
+.ups section {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ups section.off {
+  opacity: 0.55;
+}
+.ups section > p {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.uphead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ups section > label {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.ups .uphead .upname {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.ups .uphead .upname input {
+  flex: none;
+  width: 20px;
+  min-height: 0;
+  padding: 0;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--go);
+}
+.ups .uphead > input {
+  width: auto;
+  margin: 0;
+}
+/* 노트북 폭에서도 플리 이름이 눌리지 않게 나머지 칸을 줄인다. */
+@media (min-width: 1350px) and (max-width: 1700px) {
+  .plays li,
+  .plays .head {
+    grid-template-columns: minmax(0, 1fr) 156px 48px 44px 112px;
+    gap: 12px;
+  }
+  .plays .open img {
+    width: 88px;
+  }
+}

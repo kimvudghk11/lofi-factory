@@ -161,7 +161,11 @@ function Queue() {
                 <Cover project={projects.find((p) => p.id === j.projectId) ?? { id: j.projectId, cover: null }} />
                 <div>
                   <b>{j.title}</b>
-                  <small>{[running ? '만드는 중' : waiting, progressOf(j)].filter(Boolean).join(', ')}</small>
+                  <small>
+                    {[running ? (kind === 'upload' ? `${j.step} 올리는 중` : '만드는 중') : waiting, progressOf(j)]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </small>
                   {running && <progress max={100} value={j.pct} aria-label={`${j.title} 진행률`} />}
                 </div>
               </li>
@@ -183,6 +187,7 @@ function Queue() {
       </div>
       {lane('곡', 'generate')}
       {lane('영상', 'render')}
+      {lane('유튜브', 'upload')}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { publishTime, videoBody } from '../src/youtube.ts';
+import { publishTime, shortBody, videoBody } from '../src/youtube.ts';
 import type { Project } from '../src/domain/types.ts';
 
 test('유튜브에는 언제나 비공개와 AI 표시로 올린다', () => {
@@ -20,13 +20,34 @@ test('유튜브에는 언제나 비공개와 AI 표시로 올린다', () => {
   assert.ok(snippet.tags.includes('guitar groove pop'));
 });
 
-test('예약은 한국 시간으로 적고, 잘못된 시간과 지난 시간은 막는다', () => {
+test('잘못된 시간과 지난 시간은 예약하지 않는다', () => {
   const now = Date.parse('2026-12-30T00:00:00Z'),
-    at = publishTime('2027-01-03 22:00', now);
+    at = publishTime('2027-01-03T13:00:00.000Z', now);
   assert.equal(at, '2027-01-03T13:00:00.000Z');
   const { status } = videoBody({ title: 'a.', line: '', tracks: [] } as unknown as Project, at);
   assert.equal(status.privacyStatus, 'private');
   assert.equal(status.publishAt, at);
-  for (const bad of ['내일', '2027-02-30 22:00', '2027-01-03 25:00', '2026-12-30 09:10'])
+  for (const bad of ['내일', '2027-01-03 22:00', '2027-01-03T25:00:00Z', '2026-12-30T00:10:00Z'])
     assert.throws(() => publishTime(bad, now), /예약 시간/);
+});
+
+test('쇼츠 설명에 곡 이름과 긴 영상 주소를 적고, 긴 영상이 없으면 주소를 뺀다', () => {
+  const p = {
+    title: 'a.',
+    line: '',
+    tracks: [{ name: 'Slow Tide', status: 'accepted', source: 'ace-step', duration: 180 }],
+  } as unknown as Project;
+  const titles = { en: 'hi', ko: '안녕' },
+    alone = shortBody(p, 1, titles);
+  assert.match(alone.snippet.description, /"Slow Tide" from a\./);
+  assert.match(alone.snippet.description, /generative AI/);
+  assert.doesNotMatch(alone.snippet.description, /youtu\.be|undefined/);
+  const both = shortBody({ ...p, uploads: { long: 'abc' } }, 1, titles);
+  assert.match(both.localizations.ko.description, /youtu\.be\/abc/);
+  assert.equal(both.localizations.ko.title, '안녕');
+  assert.deepEqual(both.status, {
+    privacyStatus: 'private',
+    selfDeclaredMadeForKids: false,
+    containsSyntheticMedia: true,
+  });
 });

@@ -43,6 +43,10 @@ export function toChannel(c: any, videos: any[], threads: any[]): Channel {
 
 let last: Channel | null = null,
   asking: Promise<Channel> | null = null;
+/** 방금 올린 영상이 바로 보이게 한다. */
+export const forgetChannel = () => {
+  last = null;
+};
 /** 창을 여러 개 열어도 1분에 한 번만 유튜브에 묻는다. 한 번에 하루 한도 10,000 가운데 4쯤 쓴다. */
 export function channelNow(): Promise<Channel> {
   if (last && Date.now() - last.at < 50_000) return Promise.resolve(last);
