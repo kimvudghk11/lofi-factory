@@ -31,10 +31,11 @@ const listen = async (s: Server) => {
 };
 const PNG = Buffer.from('89504e470d0a1a0a00', 'hex');
 
+let holdRender: Promise<void> | undefined;
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'lofi-test-'));
   server = createApp(await new Store(root).load(), {
-    media: { analyze: async () => ({ duration: 180, lufs: -16, rms: Array.from({ length: 180 }, (_, i) => (badSound ? -18 : -18 + (i % 5))) }), renderShorts: async () => ['short-1.mp4'], render: async () => ({ playlist: 'playlist.mp4', shorts: [], seconds: 1 }) },
+    media: { analyze: async () => ({ duration: 180, lufs: -16, rms: Array.from({ length: 180 }, (_, i) => (badSound ? -18 : -18 + (i % 5))) }), renderShorts: async () => ['short-1.mp4'], render: async () => { await holdRender; return { playlist: 'playlist.mp4', shorts: [], seconds: 1 }; } },
     generators: { 'ace-step': gen, 'stable-audio': gen }, title: async () => ({ title: 'Rainy Jazz', author: 'ch' }), autoMs: 5,
     engineOn: async () => engine, engine: { start: () => { engine = true; }, stop: async () => { engine = false; } },
     channel: async () => { if (failAsk) throw new Error('로그인이 만료됐어요'); return { title: 'ch', subscribers: 1, videos: [], comments: [], at: 0 }; },
@@ -254,4 +255,24 @@ test('엔진이 도중에 꺼지면 실패하지 않고, 다시 켜면 남은 �
   engine = true;
   assert.equal((await settle()).state, 'done');
   assert.equal((await call('GET', `/api/projects/${p.id}`)).json.tracks.length, 3);
+});
+
+test('영상을 만드는 동안에도 곡은 함께 만들고, 영상끼리는 차례로 만든다', async () => {
+  const fresh = async () => (await call('POST', '/api/projects', { title: 'a', feeling: '바다', direction: RAW, targetMinutes: 60 })).json;
+  const [a, b, c] = [await fresh(), await fresh(), await fresh()], find = async (id: string, kind: string) => (await call('GET', '/api/jobs')).json.jobs.find((j: any) => j.projectId === id && j.kind === kind);
+  for (const p of [a, b]) {
+    await call('POST', `/api/projects/${p.id}/generate`, { engine: 'ace-step', count: 1 }); await settle();
+    await call('POST', `/api/projects/${p.id}/autopick`); await call('POST', `/api/projects/${p.id}/cover`, PNG);
+  }
+  let release = () => {}; holdRender = new Promise((ok) => { release = ok; });
+  try {
+    assert.equal((await call('POST', `/api/projects/${a.id}/render`)).status, 200);
+    assert.equal((await call('POST', `/api/projects/${b.id}/render`)).status, 200);
+    assert.equal((await call('POST', `/api/projects/${c.id}/generate`, { engine: 'ace-step', count: 2 })).status, 200);
+    assert.equal((await settle()).state, 'done'); // 영상이 멈춰 있어도 곡은 끝난다
+    assert.equal((await find(a.id, 'render')).state, 'running');
+    assert.equal((await find(b.id, 'render')).state, 'queued');
+  } finally { release(); holdRender = undefined; }
+  for (let i = 0; i < 200 && (await find(b.id, 'render')).state !== 'done'; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok((await call('GET', `/api/projects/${b.id}`)).json.rendered); assert.equal((await call('GET', `/api/projects/${c.id}`)).json.tracks.length, 2);
 });

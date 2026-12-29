@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { analyzeArgs, bassArgs, mixArgs, parseAnalysis, playlistArgs, rmsArgs, shortArgs, shortFrameArgs, shortMotion } from './domain/ffmpeg-args.ts';
@@ -13,6 +14,8 @@ const ffmpeg = process.env.FFMPEG_PATH || (createRequire(import.meta.url)('ffmpe
 function run(cwd: string, args: string[], onTime?: (sec: number) => void): Promise<{ stdout: string; stderr: string }> {
   return new Promise((ok, fail) => {
     const p = spawn(ffmpeg, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // 게임이나 다른 일을 하는 동안 덜 버벅이게 남는 CPU만 쓴다.
+    try { if (p.pid) setPriority(p.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* 못 낮춰도 만드는 데는 문제없다 */ }
     let stdout = '', stderr = '';
     p.stdout.on('data', (d) => { stdout += d; });
     p.stderr.on('data', (d) => {

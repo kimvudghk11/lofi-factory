@@ -127,7 +127,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
   const direction = (v: unknown) => { try { return toDirection(v); } catch (e) { throw bad((e as Error).message); } };
   const plan = (p: Project, count: number, offset: number) => p.direction ? directionPrompts(p.direction, count, offset) : buildPrompts(p.sounds ?? [], p.tags, p.theme, count, offset);
   const jobs: (Job & { work: (j: Job) => Promise<void> })[] = [];
-  let working = false;
+  const working = new Set<Job['kind']>();
   const active = () => jobs.filter((j) => j.state === 'queued' || j.state === 'running');
   const showJobs = () => jobs.map(({ work, ...j }) => j);
   const others = (p: Project) => [...store.projects.values()].filter((o) => o.id !== p.id);
@@ -153,27 +153,26 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     }
   }
 
-  /** 그래픽카드와 ffmpeg를 다투지 않게 한 번에 하나씩 한다. */
+  /** 곡은 그래픽카드를, 영상은 CPU를 쓰니 두 줄로 나눠 함께 한다. 같은 종류끼리는 한 번에 하나씩 한다. */
   function start(p: Project, kind: Job['kind'], step: string, work: (j: Job) => Promise<void>, auto = false, local = false) {
     const j = { id: randomUUID(), projectId: p.id, title: p.title, kind, pct: 0, step, state: 'queued' as Job['state'], auto, local, at: new Date().toISOString(), work };
     jobs.push(j);
     if (jobs.length > 60) jobs.splice(0, jobs.length - 60);
-    void drain();
+    void drain(kind);
     const { work: _, ...shown } = j;
     return shown;
   }
   /** 음악 엔진이 꺼져 있으면 그 곡들은 실패시키지 않고 기다리게 둔다. 타이머가 다시 부른다. */
-  const ready = async () => {
-    // 영상은 몇 분이면 끝나니 몇 시간짜리 곡 목록보다 먼저 한다.
-    const quick = jobs.find((x) => x.state === 'queued' && !x.local);
+  const ready = async (kind: Job['kind']) => {
+    const mine = () => jobs.filter((x) => x.state === 'queued' && x.kind === kind), quick = mine().find((x) => !x.local);
     if (quick) return quick;
-    return (await deps.engineOn?.() ?? true) ? jobs.find((x) => x.state === 'queued') : undefined;
+    return mine().length && (await deps.engineOn?.() ?? true) ? mine()[0] : undefined;
   };
-  async function drain() {
-    if (working) return;
-    working = true;
+  async function drain(kind: Job['kind']) {
+    if (working.has(kind)) return;
+    working.add(kind);
     try {
-      for (let j; (j = await ready());) {
+      for (let j; (j = await ready(kind));) {
         if (j.state !== 'queued') continue; // 엔진을 확인하는 사이 취소됐다
         j.state = 'running';
         try { await j.work(j); if (j.state === 'running') { j.state = 'done'; j.pct = 100; } } catch (e) {
@@ -181,7 +180,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
           j.state = 'failed'; j.error = (e as Error).message;
         }
       }
-    } finally { working = false; }
+    } finally { working.delete(kind); }
   }
 
   /** 목록에 넣는 곡 수만큼 만든다. 중간에 취소하면 만들던 곡까지만 남긴다. */
@@ -217,7 +216,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     }, true, true);
   }
   const fails = new Map<string, number>();
-  const timer = setInterval(() => { void drain(); void autopilot().catch(console.error); }, deps.autoMs ?? 5000);
+  const timer = setInterval(() => { void drain('generate'); void drain('render'); void autopilot().catch(console.error); }, deps.autoMs ?? 5000);
   timer.unref();
 
   async function api(req: IncomingMessage, url: URL): Promise<unknown> {

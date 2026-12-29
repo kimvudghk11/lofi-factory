@@ -139,3 +139,6 @@ body[data-p=pick] .plhead{align-items:flex-start;flex-wrap:nowrap}.bar{gap:18px;
 .gives{background:var(--card);border-radius:var(--r);padding:6px}.give{display:grid;grid-template-columns:52px minmax(0,1fr) 20px;gap:14px;align-items:center;width:100%;min-height:50px;padding:8px 14px;border-radius:12px;text-align:left;text-decoration:none;color:inherit}.give:hover{background:var(--fill)}.give span{font-size:14px;color:var(--soft)}.give b{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.give svg{width:20px;height:20px;color:var(--soft)}.give:hover svg{color:var(--ink)}
 @media(max-width:1199px){.pub{grid-template-columns:minmax(0,1fr)}.do,.more,.show{grid-column:1;grid-row:auto}}
 @media(max-width:900px){.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.sect{gap:14px;flex-wrap:wrap}.reels{gap:10px}.reels .get{font-size:13px}}
+
+/* 만드는 중 */
+.work{display:block}.work>span{display:block;margin-top:4px;font-size:12.5px;line-height:1.4;color:var(--soft)}.work .on{color:var(--go);font-weight:600}.work progress{display:block;width:100%;height:4px;margin-top:4px}.mineitem .work{padding-right:6px}.post .work,.job .work{max-width:320px}
