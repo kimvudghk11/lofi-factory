@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ago, clock, mins } from '../client/src/lib/format.ts';
+import { groupOf, nextStep, sortByFlow, videoOf, workLines } from '../client/src/lib/playlists.ts';
+import { parseRoute, pathTo } from '../client/src/lib/route.ts';
+import type { Channel, Job, ProjectSummary, Track, Video } from '../src/domain/types.ts';
+
+const project = (p: Partial<ProjectSummary> = {}) =>
+  ({
+    id: 'a',
+    title: 'sunday stroll.',
+    count: 0,
+    seconds: 0,
+    targetMinutes: 60,
+    rendered: false,
+    ...p,
+  }) as ProjectSummary;
+const job = (j: Partial<Job> = {}) =>
+  ({ id: 'j', projectId: 'a', kind: 'generate', state: 'queued', step: '6곡', pct: 0, local: true, ...j }) as Job;
+const channel = (...videos: Partial<Video>[]) => ({ videos }) as Channel;
+
+test('주소를 화면으로 바꾼다', () => {
+  assert.deepEqual(parseRoute('#/channel'), { page: 'channel' });
+  assert.deepEqual(parseRoute(pathTo('ab-12', 'order')), { page: 'order', id: 'ab-12' });
+});
+test('없어진 탭은 듣고 고르기로, 모르는 주소는 피드로 보낸다', () => {
+  assert.deepEqual(parseRoute('#/p/ab-12/cover'), { page: 'pick', id: 'ab-12' });
+  assert.deepEqual(parseRoute('#/nowhere'), { page: 'feed' });
+  assert.deepEqual(parseRoute(''), { page: 'feed' });
+});
+
+test('곡이 없어도 주문이 들어가면 작업 중으로 본다', () => {
+  assert.equal(groupOf(project(), [], null), 'empty');
+  assert.equal(groupOf(project(), [job()], null), 'work');
+  assert.equal(groupOf(project(), [job({ state: 'done' })], null), 'empty');
+  assert.equal(groupOf(project(), [job({ projectId: 'b' })], null), 'empty');
+  assert.equal(groupOf(project({ keep: true }), [job()], null), 'keep');
+});
+test('제목에 플리 이름이 들어간 긴 영상만 그 플리의 영상으로 본다', () => {
+  const short = { id: 's', short: true, title: 'sunday stroll. #lofi' },
+    long = { id: 'l', short: false, title: 'Playlist | Sunday Stroll. | jazzhop' };
+  assert.equal(videoOf(channel(short), project()), undefined);
+  assert.equal(videoOf(channel(short, long), project())?.id, 'l');
+  assert.equal(groupOf(project({ count: 3 }), [], channel(long)), 'up');
+});
+
+test('영상과 곡을 함께 만들면 두 줄로 보여 주고 영상이 먼저 온다', () => {
+  const jobs = [
+    job({ state: 'running', step: 'Snow Line (2/11)', pct: 12 }),
+    job({ kind: 'render', state: 'running', step: '섞는 중', pct: 45.7, local: false }),
+  ];
+  assert.deepEqual(workLines(jobs, 'a', true), [
+    { text: '영상 만드는 중 45%', pct: 45.7 },
+    { text: '곡 만드는 중 2/11', pct: 12 },
+  ]);
+});
+test('엔진이 꺼져 있으면 기다리는 이유를 알려 준다', () => {
+  assert.equal(workLines([job()], 'a', false)[0].text, '엔진을 켜면 곡을 만들어요');
+  assert.equal(workLines([job()], 'a', true)[0].text, '곡 만들 차례 기다리는 중');
+});
+
+test('다음 할 일은 만들기, 고르기, 영상, 올리기 차례로 바뀐다', () => {
+  assert.equal(nextStep(project()).tab, 'make');
+  assert.equal(nextStep(project({ count: 5, seconds: 900 })).tab, 'pick');
+  assert.deepEqual(nextStep(project({ count: 25, seconds: 3600 })), { label: '영상 만들기', tab: 'publish' });
+  assert.equal(nextStep(project({ count: 25, seconds: 3600, rendered: true })).label, '올리기');
+});
+test('정렬해도 첫 곡은 그대로 두고 빠르기가 가까운 곡을 잇는다', () => {
+  const tracks = [90, 120, 88, 100].map((bpm) => ({ bpm }) as Track);
+  assert.deepEqual(
+    sortByFlow(tracks).map((t) => t.bpm),
+    [90, 88, 100, 120],
+  );
+  assert.deepEqual(
+    tracks.map((t) => t.bpm),
+    [90, 120, 88, 100],
+  );
+  assert.deepEqual(sortByFlow([]), []);
+});
+
+test('길이와 지난 시간을 읽기 쉽게 적는다', () => {
+  assert.deepEqual([mins(59 * 60), mins(3600), mins(4090)], ['59분', '1시간', '1시간 8분']);
+  assert.equal(clock(172.9), '2:52');
+  const now = Date.parse('2027-01-01T12:00:00Z');
+  assert.deepEqual(
+    [now + 5000, now - 5 * 60_000, now - 3 * 3_600_000, now - 50 * 3_600_000].map((at) => ago(at, now)),
+    ['방금', '5분 전', '3시간 전', '2일 전'],
+  );
+});

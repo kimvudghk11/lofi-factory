@@ -2,16 +2,31 @@ export const SOURCES = ['suno-paid', 'suno-free', 'stable-audio', 'ace-step', 'o
 export type Source = (typeof SOURCES)[number];
 export type TrackStatus = 'candidate' | 'accepted' | 'rejected';
 
-export interface Reference { id: string; url: string; videoId: string; title: string; author: string; tags: string[] }
+export interface Reference {
+  id: string;
+  url: string;
+  videoId: string;
+  title: string;
+  author: string;
+  tags: string[];
+}
 
 export interface Track {
-  id: string; file: string; name: string; status: TrackStatus; source: Source;
+  id: string;
+  file: string;
+  name: string;
+  status: TrackStatus;
+  source: Source;
   /** 받은 날. Suno는 유료 플랜의 허용된 다운로드만 상업 사용이 되므로 날짜가 증빙의 축이다. */
   acquiredAt: string;
   /** 라이선스 번호·링크, 또는 내가 직접 손댄 내용. */
   note: string;
-  prompt: string; sha256: string; duration: number; lufs: number;
-  bpm?: number; key?: string;
+  prompt: string;
+  sha256: string;
+  duration: number;
+  lufs: number;
+  bpm?: number;
+  key?: string;
   /** 초마다의 크기(0~100). 파형을 그리고 음질을 검사하는 데 쓴다. */
   levels?: number[];
   /** 자동 검사가 찾은 문제. 비어 있으면 통과다. */
@@ -21,27 +36,166 @@ export interface Track {
 }
 
 /** 한국어 느낌에서 뽑은, 플리 하나만의 소리 방향. 모두 영어다. */
-export interface Direction { bpm: [number, number]; base: string; leads: string[]; feels: string[]; names: string[] }
+export interface Direction {
+  bpm: [number, number];
+  base: string;
+  leads: string[];
+  feels: string[];
+  names: string[];
+}
 /** 새 플리를 기획할 때 함께 보는 것. popular는 요즘 인기 영상 제목, recent는 최근에 만든 플리의 소리다. */
-export interface Context { popular: string[]; recent: { title: string; sound: string; leads: string[]; bpm?: [number, number] }[] }
+export interface Context {
+  popular: string[];
+  recent: { title: string; sound: string; leads: string[]; bpm?: [number, number] }[];
+}
 /** 유튜브 제목에 넣을 문구. ko와 en은 듣는 순간의 기분, koFor와 enFor는 장르와 듣는 때다. */
-export interface Pitch { ko: string; koFor: string; en: string; enFor: string }
-export interface Idea { understood: string; titles: string[]; line: string; direction: Direction; pitch?: Pitch }
+export interface Pitch {
+  ko: string;
+  koFor: string;
+  en: string;
+  enFor: string;
+}
+export interface Idea {
+  understood: string;
+  titles: string[];
+  line: string;
+  direction: Direction;
+  pitch?: Pitch;
+}
 /** 만들기 화면의 대화 한 번. */
-export interface Turn { said: string; understood: string }
+export interface Turn {
+  said: string;
+  understood: string;
+}
 
-export interface TrackPrompt { name: string; prompt: string; bpm: number; key: string }
-export interface Rendered { playlist: string; shorts: string[]; at: string; seconds: number }
+export interface TrackPrompt {
+  name: string;
+  prompt: string;
+  bpm: number;
+  key: string;
+}
+export interface Rendered {
+  playlist: string;
+  shorts: string[];
+  at: string;
+  seconds: number;
+}
 
 export interface Project {
-  id: string; createdAt: string; title: string; line: string; theme: string; targetMinutes: number;
-  tags: string[]; sounds?: string[]; prompts: TrackPrompt[]; nextPrompt: number; cover: string | null;
-  tracks: Track[]; humanNote: string; rendered: Rendered | null;
-  direction?: Direction; chat?: Turn[];
+  id: string;
+  createdAt: string;
+  title: string;
+  line: string;
+  theme: string;
+  targetMinutes: number;
+  tags: string[];
+  sounds?: string[];
+  prompts: TrackPrompt[];
+  nextPrompt: number;
+  cover: string | null;
+  tracks: Track[];
+  humanNote: string;
+  rendered: Rendered | null;
+  direction?: Direction;
+  chat?: Turn[];
   /** 유튜브에 올릴 제목. 보는 사람의 언어에 맞춰 하나가 보인다. */
   titles?: { ko: string; en: string };
   /** 켜 두면 목표 길이의 2배가 모일 때까지 무료 엔진으로 곡을 채운다. */
-  auto?: boolean; autoError?: string;
+  auto?: boolean;
+  autoError?: string;
   /** 보관함에 둔 플리. 곡은 그대로 있고 언제든 꺼내 쓴다. */
   keep?: boolean;
+}
+
+/** 올리기 전 확인 하나. blocking이면 고칠 때까지 준비되지 않은 것이다. */
+export interface Check {
+  id: string;
+  ok: boolean;
+  blocking: boolean;
+  label: string;
+  fix: string;
+}
+export interface Job {
+  id: string;
+  projectId: string;
+  title: string;
+  kind: 'render' | 'generate';
+  pct: number;
+  step: string;
+  state: 'queued' | 'running' | 'done' | 'failed' | 'canceled';
+  auto?: boolean;
+  local?: boolean;
+  error?: string;
+  at: string;
+}
+
+export interface Video {
+  id: string;
+  title: string;
+  thumb: string;
+  publishedAt: string;
+  privacy: string;
+  short: boolean;
+  views: number;
+  likes: number;
+  comments: number;
+}
+export interface Comment {
+  id: string;
+  videoId: string;
+  author: string;
+  mine: boolean;
+  text: string;
+  at: string;
+  likes: number;
+  replies: number;
+}
+export interface Channel {
+  title: string;
+  subscribers: number;
+  videos: Video[];
+  comments: Comment[];
+  at: number;
+}
+
+// ---- 서버가 화면에 보내는 모양. 양쪽이 같은 타입을 쓴다.
+export interface ProjectView extends Project {
+  titles: { ko: string; en: string };
+  seconds: number;
+  needed: number;
+  checks: Check[];
+  description: string;
+}
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  theme: string;
+  cover: string | null;
+  targetMinutes: number;
+  seconds: number;
+  count: number;
+  picked: number;
+  waiting: number;
+  needed: number;
+  auto: boolean;
+  keep: boolean;
+  rendered: boolean;
+  ready: boolean;
+}
+export interface StudioState {
+  why: string[];
+  sources: readonly Source[];
+  references: Reference[];
+  projects: ProjectSummary[];
+  sunoThisMonth: number;
+  tags: { key: string; label: string; group: string }[];
+  engines: { key: string; label: string; costPerTrack: number }[];
+}
+export interface JobsReply {
+  jobs: Job[];
+  engineOn: boolean | null;
+}
+export interface ChannelReply {
+  channel?: Channel;
+  error?: string;
 }

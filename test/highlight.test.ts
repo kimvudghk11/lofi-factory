@@ -26,8 +26,9 @@ test('곡이 짧아 여백을 못 두면 0초부터', () => {
 
 test('저음에서 박자 간격과 첫 박을 찾는다', () => {
   const beats = new Set(Array.from({ length: 60 }, (_, k) => Math.round(7 + k * 20.5)));
-  const levels = Array.from({ length: 900 }, (_, i) => beats.has(i) ? -10 : -50);
+  const levels = Array.from({ length: 900 }, (_, i) => (beats.has(i) ? -10 : -50));
   const b = findBeat(levels, 90); // 주문은 90BPM(20프레임)이지만 실제 간격은 20.5프레임
-  assert.ok(Math.abs(b.period - 20.5) < .1); assert.equal(b.phase, 7);
+  assert.ok(Math.abs(b.period - 20.5) < 0.1);
+  assert.equal(b.phase, 7);
 });
 test('빠른 곡은 두 박에 한 번만 움직인다', () => assert.ok(findBeat(Array(900).fill(-30), 170).period > 20));

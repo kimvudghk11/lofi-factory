@@ -13,12 +13,19 @@ export class Store {
   projects = new Map<string, Project>();
   readonly root: string;
   private queue: Promise<unknown> = Promise.resolve();
-  constructor(root: string) { this.root = root; }
-  dir(id: string) { return join(this.root, 'projects', id); }
+  constructor(root: string) {
+    this.root = root;
+  }
+  dir(id: string) {
+    return join(this.root, 'projects', id);
+  }
 
   async load() {
     await mkdir(join(this.root, 'projects'), { recursive: true });
-    this.references = await readFile(join(this.root, 'references.json'), 'utf8').then(JSON.parse, (e) => { if (e.code === 'ENOENT') return []; throw e; });
+    this.references = await readFile(join(this.root, 'references.json'), 'utf8').then(JSON.parse, (e) => {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    });
     for (const id of await readdir(join(this.root, 'projects'))) {
       this.projects.set(id, JSON.parse(await readFile(join(this.dir(id), 'project.json'), 'utf8')));
     }
@@ -29,7 +36,9 @@ export class Store {
     this.queue = next.catch(() => {});
     return next;
   }
-  saveReferences() { return this.enqueue(() => writeJson(join(this.root, 'references.json'), this.references)); }
+  saveReferences() {
+    return this.enqueue(() => writeJson(join(this.root, 'references.json'), this.references));
+  }
   saveProject(p: Project) {
     return this.enqueue(async () => {
       await mkdir(this.dir(p.id), { recursive: true });

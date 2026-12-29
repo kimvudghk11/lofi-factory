@@ -6,7 +6,8 @@
 !/package-lock.json
 !/tsconfig.json
 !/src/
-!/web/
+!/client/
+!/.github/
 !/test/
 !/scripts/
 !/docs/

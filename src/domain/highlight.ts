@@ -21,7 +21,10 @@ export function pickHighlight(rmsPerSec: number[], clip: number, margin: number)
   let bestAt = lo;
   for (let s = lo + 1; s <= hi; s++) {
     sum += rmsPerSec[s + clip - 1] - rmsPerSec[s - 1];
-    if (sum > best) { best = sum; bestAt = s; }
+    if (sum > best) {
+      best = sum;
+      bestAt = s;
+    }
   }
   return bestAt;
 }
@@ -31,13 +34,20 @@ export function pickHighlight(rmsPerSec: number[], clip: number, margin: number)
  * 빠른 곡은 두 박에 한 번만 움직여 화면이 떨리지 않게 한다.
  */
 export function findBeat(levels: number[], bpm = 90): { period: number; phase: number } {
-  const e = levels.map((db) => 10 ** (Math.max(-80, db) / 20)), hit = e.map((x, i) => Math.max(0, x - (e[i - 1] ?? x)));
-  const base = (1800 / bpm) * (bpm > 125 ? 2 : 1); let best = { period: base, phase: 0 }, top = -1;
-  for (let period = base * .96; period <= base * 1.04; period += .02)
+  const e = levels.map((db) => 10 ** (Math.max(-80, db) / 20)),
+    hit = e.map((x, i) => Math.max(0, x - (e[i - 1] ?? x)));
+  const base = (1800 / bpm) * (bpm > 125 ? 2 : 1);
+  let best = { period: base, phase: 0 },
+    top = -1;
+  for (let period = base * 0.96; period <= base * 1.04; period += 0.02)
     for (let phase = 0; phase < period; phase++) {
-      let sum = 0, n = 0;
+      let sum = 0,
+        n = 0;
       for (let k = phase; k < hit.length; k += period, n++) sum += hit[Math.round(k)] ?? 0;
-      if (n && sum / n > top) { top = sum / n; best = { period, phase }; }
+      if (n && sum / n > top) {
+        top = sum / n;
+        best = { period, phase };
+      }
     }
   return best;
 }
