@@ -7,11 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './store.ts';
 import * as realMedia from './media.ts';
 import { generators as realGenerators, type Engine, type Generator } from './generators.ts';
-import { buildProfile, buildPrompts, guessTags, SOUNDS, TAGS, tracksNeeded } from './domain/style.ts';
+import { askClaude, toDirection } from './ideas.ts';
+import { engineOn, startEngine, stopEngine } from './engine.ts';
+import { buildProfile, buildPrompts, directionPrompts, guessTags, SOUNDS, TAGS, tracksNeeded } from './domain/style.ts';
 import { accepted, buildDescription, buildRightsCsv, computeTimeline, CROSSFADE } from './domain/timeline.ts';
 import { publishChecks } from './domain/checks.ts';
 import { findIssues, toLevels } from './domain/quality.ts';
-import { SOURCES, type Project, type Source, type Track, type TrackPrompt, type TrackStatus } from './domain/types.ts';
+import { SOURCES, type Direction, type Idea, type Project, type Source, type Track, type TrackPrompt, type TrackStatus } from './domain/types.ts';
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 const bad = (m: string) => new HttpError(400, m);
@@ -23,6 +25,7 @@ const MIME: Record<string, string> = {
 };
 const AUDIO = new Set(['.mp3', '.wav', '.flac', '.m4a']);
 const ASSUMED_TRACK_SECONDS = 180;
+const WHY = ['저음이 답답해', '지루해', '너무 신나', '너무 처져', '악기가 별로', '비슷한 곡이 있어'];
 
 function text(v: unknown, max: number, name: string, min = 0): string {
   if (typeof v !== 'string') throw bad(`${name}을(를) 적는다`);
@@ -47,6 +50,11 @@ function promptList(v: unknown): TrackPrompt[] {
 
 const soundList = (v: unknown) => {
   if (!Array.isArray(v) || !v.length || v.some((x) => typeof x !== 'string' || !Object.hasOwn(SOUNDS, x))) throw bad('소리 방향을 하나 이상 고른다');
+  return [...new Set(v as string[])];
+};
+
+const whyList = (v: unknown) => {
+  if (!Array.isArray(v) || v.some((x) => !WHY.includes(x))) throw bad('모르는 이유가 있어요');
   return [...new Set(v as string[])];
 };
 
@@ -93,12 +101,12 @@ async function sendFile(req: IncomingMessage, res: ServerResponse, file: string)
   createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
 }
 
-export interface Job { id: string; projectId: string; title: string; kind: 'render' | 'generate'; pct: number; step: string; state: 'queued' | 'running' | 'done' | 'failed' | 'canceled'; auto?: boolean; error?: string; at: string }
-export interface Deps { media: Pick<typeof realMedia, 'analyze' | 'render'>; generators: Record<Engine, Generator>; title(id: string): Promise<{ title: string; author: string }>; autoMs?: number; engineOn?(): Promise<boolean> }
+export interface Job { id: string; projectId: string; title: string; kind: 'render' | 'generate'; pct: number; step: string; state: 'queued' | 'running' | 'done' | 'failed' | 'canceled'; auto?: boolean; local?: boolean; error?: string; at: string }
+export interface Deps { media: Pick<typeof realMedia, 'analyze' | 'render'>; generators: Record<Engine, Generator>; title(id: string): Promise<{ title: string; author: string }>; autoMs?: number; engineOn?(): Promise<boolean>; ask?(feeling: string, current?: Direction): Promise<Idea>; engine?: { start(): void; stop(): Promise<void> } }
 
 const realDeps: Deps = {
   media: realMedia, generators: realGenerators,
-  engineOn: () => fetch('http://127.0.0.1:8001/health', { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false),
+  engineOn, ask: askClaude, engine: { start: startEngine, stop: stopEngine },
   async title(id) {
     const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
     if (!r?.ok) throw bad('영상 정보를 가져올 수 없다. 공개 영상인지 확인한다.');
@@ -108,6 +116,12 @@ const realDeps: Deps = {
 };
 
 export function createApp(store: Store, deps: Deps = realDeps) {
+  const ask = async (feeling: string, current?: Direction) => {
+    if (!deps.ask) throw bad('제목 추천을 쓸 수 없어요');
+    try { return await deps.ask(feeling, current); } catch (e) { throw new HttpError(502, (e as Error).message); }
+  };
+  const direction = (v: unknown) => { try { return toDirection(v); } catch (e) { throw bad((e as Error).message); } };
+  const plan = (p: Project, count: number, offset: number) => p.direction ? directionPrompts(p.direction, count, offset) : buildPrompts(p.sounds ?? [], p.tags, p.theme, count, offset);
   const jobs: (Job & { work: (j: Job) => Promise<void> })[] = [];
   let working = false;
   const active = () => jobs.filter((j) => j.state === 'queued' || j.state === 'running');
@@ -115,7 +129,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
   const others = (p: Project) => [...store.projects.values()].filter((o) => o.id !== p.id);
   const total = (p: Project) => computeTimeline(accepted(p).map((t) => t.duration)).total;
   const view = (p: Project) => ({ ...p, seconds: total(p), needed: tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), checks: publishChecks(p, others(p)), description: buildDescription(p) });
-  const summary = (p: Project) => ({ id: p.id, title: p.title, theme: p.theme, targetMinutes: p.targetMinutes, cover: p.cover, seconds: total(p), rendered: p.rendered !== null, ready: publishChecks(p, others(p)).every((c) => c.ok || !c.blocking) });
+  const summary = (p: Project) => ({ waiting: p.tracks.filter((t) => t.status === 'candidate').length, count: p.tracks.length, picked: accepted(p).length, needed: tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), auto: p.auto === true, id: p.id, title: p.title, theme: p.theme, targetMinutes: p.targetMinutes, cover: p.cover, seconds: total(p), rendered: p.rendered !== null, ready: publishChecks(p, others(p)).every((c) => c.ok || !c.blocking) });
 
   async function addTrack(p: Project, body: Buffer, ext: string, meta: { name: string; source: Source; prompt: string; bpm?: number; key?: string }, wanted?: number): Promise<Track> {
     const sha256 = createHash('sha256').update(body).digest('hex');
@@ -136,34 +150,46 @@ export function createApp(store: Store, deps: Deps = realDeps) {
   }
 
   /** 그래픽카드와 ffmpeg를 다투지 않게 한 번에 하나씩 한다. */
-  function start(p: Project, kind: Job['kind'], step: string, work: (j: Job) => Promise<void>, auto = false) {
-    const j = { id: randomUUID(), projectId: p.id, title: p.title, kind, pct: 0, step, state: 'queued' as Job['state'], auto, at: new Date().toISOString(), work };
+  function start(p: Project, kind: Job['kind'], step: string, work: (j: Job) => Promise<void>, auto = false, local = false) {
+    const j = { id: randomUUID(), projectId: p.id, title: p.title, kind, pct: 0, step, state: 'queued' as Job['state'], auto, local, at: new Date().toISOString(), work };
     jobs.push(j);
     if (jobs.length > 60) jobs.splice(0, jobs.length - 60);
     void drain();
     const { work: _, ...shown } = j;
     return shown;
   }
+  /** 음악 엔진이 꺼져 있으면 그 곡들은 실패시키지 않고 기다리게 둔다. 타이머가 다시 부른다. */
+  const ready = async () => {
+    // 영상은 몇 분이면 끝나니 몇 시간짜리 곡 목록보다 먼저 한다.
+    const quick = jobs.find((x) => x.state === 'queued' && !x.local);
+    if (quick) return quick;
+    return (await deps.engineOn?.() ?? true) ? jobs.find((x) => x.state === 'queued') : undefined;
+  };
   async function drain() {
     if (working) return;
     working = true;
-    for (let j; (j = jobs.find((x) => x.state === 'queued'));) {
-      j.state = 'running';
-      try { await j.work(j); if (j.state === 'running') { j.state = 'done'; j.pct = 100; } } catch (e) { j.state = 'failed'; j.error = (e as Error).message; }
-    }
-    working = false;
+    try {
+      for (let j; (j = await ready());) {
+        if (j.state !== 'queued') continue; // 엔진을 확인하는 사이 취소됐다
+        j.state = 'running';
+        try { await j.work(j); if (j.state === 'running') { j.state = 'done'; j.pct = 100; } } catch (e) {
+          if (j.state === 'running' && j.local && !(await deps.engineOn?.() ?? true)) { j.state = 'queued'; j.step = '엔진을 켜면 이어서 만들어요'; continue; }
+          j.state = 'failed'; j.error = (e as Error).message;
+        }
+      }
+    } finally { working = false; }
   }
 
   /** 목록에 넣는 곡 수만큼 만든다. 중간에 취소하면 만들던 곡까지만 남긴다. */
-  const makeTracks = (p: Project, engine: Engine, count: number, custom: TrackPrompt[] | null) => async (j: Job) => {
+  const makeTracks = (p: Project, engine: Engine, count: number, custom: TrackPrompt[] | null) => { let i = 0; return async (j: Job) => {
     const g = deps.generators[engine];
-    for (let i = 0; i < count && j.state === 'running'; i++) {
-      const item = custom?.[i] ?? p.prompts[p.nextPrompt] ?? buildPrompts(p.sounds ?? [], p.tags, p.theme, 1, p.nextPrompt)[0];
+    for (; i < count && j.state === 'running'; i++) {
+      const item = custom?.[i] ?? p.prompts[p.nextPrompt] ?? plan(p, 1, p.nextPrompt)[0];
       j.step = `${item.name} (${i + 1}/${count})`; j.pct = (i / count) * 100;
       await addTrack(p, await g.generate(item, g.seconds), '.mp3', { name: item.name, source: engine, prompt: item.prompt, bpm: item.bpm, key: item.key }, g.seconds);
       if (!custom) { p.nextPrompt++; await store.saveProject(p); }
     }
-  };
+  }; };
   const usable = (p: Project) => computeTimeline(p.tracks.filter((t) => t.status !== 'rejected' && !t.issues?.length).map((t) => t.duration)).total;
   /** 자동 작업. 돈이 들지 않는 엔진만 쓰고, 곡을 고르거나 공개하는 일은 하지 않는다. */
   async function autopilot() {
@@ -184,10 +210,10 @@ export function createApp(store: Store, deps: Deps = realDeps) {
         if (n >= 3) { p.auto = false; p.autoError = `세 번 실패해서 멈췄다: ${(e as Error).message}`; fails.delete(p.id); await store.saveProject(p); }
         throw e;
       }
-    }, true);
+    }, true, true);
   }
   const fails = new Map<string, number>();
-  const timer = setInterval(() => void autopilot().catch(console.error), deps.autoMs ?? 5000);
+  const timer = setInterval(() => { void drain(); void autopilot().catch(console.error); }, deps.autoMs ?? 5000);
   timer.unref();
 
   async function api(req: IncomingMessage, url: URL): Promise<unknown> {
@@ -198,7 +224,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       const month = new Date().toLocaleDateString('sv-SE').slice(0, 7);
       const suno = new Set([...store.projects.values()].flatMap((p) => p.tracks).filter((t) => t.source === 'suno-paid' && t.acquiredAt.startsWith(month)).map((t) => t.sha256)).size;
       return {
-        tags: Object.entries(TAGS).map(([key, t]) => ({ key, label: t.label, group: t.group })), sources: SOURCES,
+        why: WHY, tags: Object.entries(TAGS).map(([key, t]) => ({ key, label: t.label, group: t.group })), sources: SOURCES,
         references: store.references, profile: buildProfile(store.references), sunoThisMonth: suno, jobs: showJobs(),
         sounds: Object.entries(SOUNDS).map(([key, v]) => ({ key, label: v.label, about: v.about, bpm: v.bpm })),
         engines: Object.entries(deps.generators).map(([key, g]) => ({ key, label: g.label, costPerTrack: g.costPerTrack })),
@@ -206,6 +232,15 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       };
     }
     if (route === 'GET jobs') return { jobs: showJobs(), engineOn: await deps.engineOn?.() ?? null };
+    if (route === 'POST engine') {
+      if (!deps.engine) throw bad('음악 엔진을 다룰 수 없어요');
+      if ((await readJson(req)).on === true) { if (!await deps.engineOn?.()) deps.engine.start(); return { ok: true }; }
+      for (const p of store.projects.values()) if (p.auto) { p.auto = false; await store.saveProject(p); }
+      for (const j of active()) if (j.kind === 'generate') j.state = 'canceled';
+      await deps.engine.stop();
+      return { ok: true };
+    }
+    if (route === 'POST ideas') return ask(text((await readJson(req)).feeling, 300, '느낌', 2));
     if (route === 'DELETE jobs/:id') {
       const j = jobs.find((x) => x.id === id);
       if (!j || !['queued', 'running'].includes(j.state)) throw new HttpError(404, '멈출 작업이 없다');
@@ -238,13 +273,15 @@ export function createApp(store: Store, deps: Deps = realDeps) {
 
     if (route === 'POST projects') {
       const b = await readJson(req);
-      const theme = text(b.theme, 60, '주제', 2), tags = tagList(b.tags ?? []), sounds = soundList(b.sounds ?? ['cafe']), minutes = Number(b.targetMinutes);
+      const own = b.direction === undefined ? undefined : direction(b.direction), said = own ? text(b.feeling, 300, '느낌', 2) : '';
+      const theme = own ? '' : text(b.theme, 60, '주제', 2), tags = tagList(b.tags ?? []), sounds = soundList(b.sounds ?? ['cafe']), minutes = Number(b.targetMinutes);
       if (!Number.isInteger(minutes) || minutes < 60 || minutes > 180) throw bad('길이는 60~180분으로 정한다');
       const p: Project = {
-        id: randomUUID(), createdAt: new Date().toISOString(), title: text(b.title, 60, '제목', 1), line: '', theme, targetMinutes: minutes, tags, sounds,
-        prompts: buildPrompts(sounds, tags, theme, 2 * tracksNeeded(minutes, ASSUMED_TRACK_SECONDS, CROSSFADE)), nextPrompt: 0,
+        id: randomUUID(), createdAt: new Date().toISOString(), title: text(b.title, 60, '제목', 1), line: text(b.line ?? '', 200, '한 줄 소개'), theme, targetMinutes: minutes, tags, sounds,
+        prompts: [], nextPrompt: 0, ...(own ? { direction: own, chat: [{ said, understood: text(b.understood ?? '', 300, '이해한 내용') }] } : {}),
         cover: null, tracks: [], humanNote: '', rendered: null,
       };
+      p.prompts = plan(p, 2 * tracksNeeded(minutes, ASSUMED_TRACK_SECONDS, CROSSFADE), 0);
       await store.saveProject(p);
       return view(p);
     }
@@ -264,8 +301,8 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       };
       if (b.auto !== undefined) { p.auto = b.auto === true; p.autoError = undefined; }
       if (b.sounds !== undefined) {
-        p.sounds = soundList(b.sounds);
-        p.prompts = [...p.prompts.slice(0, p.nextPrompt), ...buildPrompts(p.sounds, p.tags, p.theme, 2 * tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), p.nextPrompt)];
+        p.sounds = soundList(b.sounds); p.direction = undefined;
+        p.prompts = [...p.prompts.slice(0, p.nextPrompt), ...plan(p, 2 * tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), p.nextPrompt)];
       }
       if (b.order !== undefined) {
         const order = b.order;
@@ -276,6 +313,17 @@ export function createApp(store: Store, deps: Deps = realDeps) {
         p.rendered = null;
       }
       Object.assign(p, next);
+      await store.saveProject(p);
+      return view(p);
+    }
+    if (route === 'POST projects/:id/refine') {
+      const said = text((await readJson(req)).text, 300, '바꾸고 싶은 점', 2);
+      const why = [...new Set(p.tracks.filter((t) => t.status === 'rejected').flatMap((t) => t.why ?? []))];
+      const current = p.direction ?? { bpm: [86, 100], base: SOUNDS[p.sounds?.[0] ?? 'cafe'].base, leads: SOUNDS[p.sounds?.[0] ?? 'cafe'].leads, feels: SOUNDS[p.sounds?.[0] ?? 'cafe'].feels, names: [] };
+      const idea = await ask(why.length ? `${said} (앞서 뺀 곡의 이유: ${why.join(', ')})` : said, current);
+      p.direction = idea.direction;
+      p.chat = [...(p.chat ?? []), { said, understood: idea.understood }].slice(-30);
+      p.prompts = [...p.prompts.slice(0, p.nextPrompt), ...plan(p, 2 * tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), p.nextPrompt)];
       await store.saveProject(p);
       return view(p);
     }
@@ -294,7 +342,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       if (b.source !== undefined && !SOURCES.includes(b.source as Source)) throw bad('곡 출처가 맞지 않는다');
       const next = {
         ...(b.name === undefined ? {} : { name: text(b.name, 80, '곡 이름', 1) }), ...(b.note === undefined ? {} : { note: text(b.note, 500, '메모') }),
-        ...(b.status === undefined ? {} : { status: b.status as TrackStatus }), ...(b.source === undefined ? {} : { source: b.source as Source }),
+        ...(b.why === undefined ? {} : { why: whyList(b.why) }), ...(b.status === undefined ? {} : { status: b.status as TrackStatus }), ...(b.source === undefined ? {} : { source: b.source as Source }),
       };
       if (next.status && next.status !== t.status) p.rendered = null;
       Object.assign(t, next);
@@ -314,7 +362,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       const b = await readJson(req), engine = b.engine as Engine, custom = b.items === undefined ? null : promptList(b.items), count = custom?.length ?? Number(b.count);
       if (!Object.hasOwn(deps.generators, engine)) throw bad('음악 엔진을 고른다');
       if (!Number.isInteger(count) || count < 1 || count > 60) throw bad('한 번에 1~60곡을 만든다');
-      return { job: start(p, 'generate', `${count}곡`, makeTracks(p, engine, count, custom)) };
+      return { job: start(p, 'generate', `${count}곡`, makeTracks(p, engine, count, custom), false, engine === 'ace-step') };
     }
     if (route === 'POST projects/:id/autopick') {
       // 검사를 통과한 후보를 목표 길이까지만 채운다. 사람이 이미 고르거나 뺀 곡은 그대로 둔다.
@@ -355,7 +403,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
           .end(csv ? buildRightsCsv(p) : `${p.title}\n\n${buildDescription(p)}\n`);
       } else {
         const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-        if (!['index.html', 'app.js', 'style.css'].includes(name)) throw new HttpError(404, '없는 주소다');
+        if (!['index.html', 'app.js', 'cover.js', 'style.css'].includes(name) && !/^art\/[a-z-]+\.(png|jpg|webp)$/.test(name)) throw new HttpError(404, '없는 주소다');
         await sendFile(req, res, join(WEB, name));
       }
     } catch (e) {

@@ -6,9 +6,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, videoId } from '../src/server.ts';
+import { toIdea } from '../src/ideas.ts';
 import { aceStep } from '../src/generators.ts';
 import { Store } from '../src/store.ts';
 
+const RAW = { understood: '기타가 끌고 가요', titles: ['slow tide.', 'palm shade.'], line: 'Easy bossa for slow mornings.', bpm: [90, 100], base: 'bossa jazzhop, vinyl crackle, round bass', leads: ['nylon guitar', 'soft vocals'], feels: ['breezy', 'sunny', 'calm'], names: ['Slow Tide', 'Salt Air'] };
+let engine = true, failAsk = false, asked: any;
 let server: Server, base: string, root: string, n = 0, failGen = false, badSound = false;
 const gen = { label: 'fake', costPerTrack: 0, seconds: 180, generate: async () => { if (failGen) throw new Error('크레딧 부족'); return Buffer.from(`song${n++}`); } };
 const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
@@ -17,6 +20,15 @@ const call = async (method: string, path: string, body?: unknown, headers: Recor
 };
 const settle = async () => { for (;;) { const job = (await call('GET', '/api/jobs')).json.jobs.at(-1); if (!['queued', 'running'].includes(job.state)) return job; await new Promise((r) => setTimeout(r, 10)); } };
 const newProject = async () => (await call('POST', '/api/projects', { title: 'iced latte.', theme: 'cafe', tags: ['jazz'], targetMinutes: 60 })).json;
+/** 임시 포트가 fetch가 막는 번호(6000, 6667 등)로 잡히면 다시 잡는다. */
+const listen = async (s: Server) => {
+  for (;;) {
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+    const blocked = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/`).then((r) => r.text(), (e) => String(e.cause?.message)) === 'bad port';
+    if (!blocked) return;
+    await new Promise((r) => s.close(r));
+  }
+};
 const PNG = Buffer.from('89504e470d0a1a0a00', 'hex');
 
 before(async () => {
@@ -24,11 +36,13 @@ before(async () => {
   server = createApp(await new Store(root).load(), {
     media: { analyze: async () => ({ duration: 180, lufs: -16, rms: Array.from({ length: 180 }, (_, i) => (badSound ? -18 : -18 + (i % 5))) }), render: async () => ({ playlist: 'playlist.mp4', shorts: [], seconds: 1 }) },
     generators: { 'ace-step': gen, 'stable-audio': gen }, title: async () => ({ title: 'Rainy Jazz', author: 'ch' }), autoMs: 5,
+    engineOn: async () => engine, engine: { start: () => { engine = true; }, stop: async () => { engine = false; } },
+    ask: async (feeling, current) => { if (failAsk) throw new Error('한도 초과'); asked = { feeling, current }; return toIdea({ ...RAW, bpm: current ? [70, 80] : [90, 100] }); },
   });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  await listen(server);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
-after(async () => { server.close(); server.closeAllConnections(); await rm(root, { recursive: true, force: true }); });
+after(async () => { server.close(); server.closeAllConnections(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
 
 test('유튜브 영상 주소만 받는다', () => {
   assert.equal(videoId('https://youtu.be/abcdefghijk?t=1'), 'abcdefghijk');
@@ -100,7 +114,7 @@ test('ACE-Step 문서의 요청·응답 모양대로 곡을 받는다', async (t
     r.end(JSON.stringify({ data, code: 200 }));
   });
   t.after(() => { s.close(); s.closeAllConnections(); });
-  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  await listen(s);
   const got = await aceStep(`http://127.0.0.1:${(s.address() as AddressInfo).port}`, 1).generate({ name: 'n', prompt: 'p', bpm: 92, key: 'A minor' }, 180);
   assert.equal(got.toString(), 'mp3!');
   assert.deepEqual([sent.bpm, sent.key_scale, sent.lyrics], [92, 'A minor', '[Instrumental]']);
@@ -149,4 +163,53 @@ test('검사에 걸리는 곡만 세 번 나오면 자동 작업을 멈춘다', 
     assert.match(now.autoError, /세 번 실패/);
     assert.equal(now.tracks.length, 3);
   } finally { badSound = false; }
+});
+test('한국어 느낌으로 제목과 소리 방향을 받아 그 플리만의 곡 주문을 만든다', async () => {
+  const idea = (await call('POST', '/api/ideas', { feeling: '여름 바닷가에서 낮잠' })).json;
+  assert.deepEqual(idea.titles, RAW.titles);
+  assert.equal(idea.direction.base, 'bossa jazzhop, round bass'); // 싫어하는 지지직 소리는 뺀다
+  assert.deepEqual(idea.direction.leads, ['nylon guitar']);
+  const p = (await call('POST', '/api/projects', { title: idea.titles[0], line: idea.line, feeling: '여름 바닷가에서 낮잠', understood: idea.understood, direction: idea.direction, targetMinutes: 60 })).json;
+  assert.match(p.prompts[0].prompt, /^bossa jazzhop, round bass, nylon guitar, breezy,/);
+  assert.deepEqual([p.prompts[0].name, p.prompts[1].name, p.prompts[2].name], ['Slow Tide', 'Salt Air', 'Slow Tide 2']);
+  assert.ok(p.prompts.every((x: any) => x.bpm >= 90 && x.bpm <= 100));
+  assert.deepEqual(p.chat, [{ said: '여름 바닷가에서 낮잠', understood: '기타가 끌고 가요' }]);
+  assert.equal((await call('POST', '/api/projects', { title: 'a', feeling: '바다', direction: { bpm: [1, 2] }, targetMinutes: 60 })).status, 400);
+});
+test('이어서 말하면 다음 곡부터 바뀌고, 뺀 이유도 함께 보낸다', async () => {
+  const p = (await call('POST', '/api/projects', { title: 'a', feeling: '바다', direction: RAW, targetMinutes: 60 })).json, at = `/api/projects/${p.id}`;
+  await call('POST', `${at}/generate`, { engine: 'ace-step', count: 1 }); await settle();
+  const t = (await call('GET', at)).json.tracks[0];
+  assert.equal((await call('PATCH', `${at}/tracks/${t.id}`, { status: 'rejected', why: ['없는 이유'] })).status, 400);
+  await call('PATCH', `${at}/tracks/${t.id}`, { status: 'rejected', why: ['지루해'] });
+  const v = (await call('POST', `${at}/refine`, { text: '더 느리게' })).json;
+  assert.match(asked.feeling, /더 느리게.*지루해/); assert.deepEqual(asked.current.bpm, [90, 100]);
+  assert.deepEqual(v.prompts[0], p.prompts[0]);
+  assert.ok(v.prompts.slice(1).every((x: any) => x.bpm <= 80));
+  assert.equal(v.chat.length, 2);
+});
+test('추천에 실패하면 이유를 알리고 플리는 그대로 둔다', async () => {
+  const p = await newProject(); failAsk = true;
+  const r = await call('POST', `/api/projects/${p.id}/refine`, { text: '더 느리게' }); failAsk = false;
+  assert.deepEqual([r.status, r.json.error], [502, '한도 초과']);
+  assert.equal((await call('GET', `/api/projects/${p.id}`)).json.direction, undefined);
+});
+test('엔진을 끄면 자동 작업과 기다리는 곡도 멈춘다', async () => {
+  const p = await newProject();
+  await call('POST', '/api/engine', { on: true }); assert.equal((await call('GET', '/api/jobs')).json.engineOn, true);
+  await call('PATCH', `/api/projects/${p.id}`, { auto: true });
+  await call('POST', '/api/engine', { on: false });
+  assert.equal((await call('GET', '/api/jobs')).json.engineOn, false);
+  assert.equal((await call('GET', `/api/projects/${p.id}`)).json.auto, false);
+  engine = true;
+});
+test('엔진이 도중에 꺼지면 실패하지 않고, 다시 켜면 남은 곡만 이어서 만든다', async () => {
+  const p = (await call('POST', '/api/projects', { title: 'a', feeling: '바다', direction: RAW, targetMinutes: 60 })).json;
+  engine = false;
+  await call('POST', `/api/projects/${p.id}/generate`, { engine: 'ace-step', count: 3 });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal((await call('GET', '/api/jobs')).json.jobs.at(-1).state, 'queued');
+  engine = true;
+  assert.equal((await settle()).state, 'done');
+  assert.equal((await call('GET', `/api/projects/${p.id}`)).json.tracks.length, 3);
 });

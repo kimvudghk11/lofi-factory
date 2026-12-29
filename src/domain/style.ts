@@ -1,4 +1,4 @@
-import type { Reference, TrackPrompt } from './types.ts';
+import type { Direction, Reference, TrackPrompt } from './types.ts';
 
 /** 참고 채널에서 뽑는 것은 장르·분위기·악기 같은 일반 특징뿐이다. 제목·아티스트 이름은 프롬프트로 보내지 않는다. */
 export const TAGS: Record<string, { label: string; group: '장르' | '분위기' | '악기'; prompt: string; match: RegExp }> = {
@@ -75,6 +75,15 @@ export function buildPrompts(sounds: string[], tags: string[], theme: string, co
       name: `${FIRST[i % FIRST.length]} ${SECOND[i % SECOND.length]}`, bpm, key,
       prompt: [sound.base, sound.leads[k % sound.leads.length], sound.feels[k % sound.feels.length], ...(mood.length ? [mood[k % mood.length]] : []), theme, TAIL, `${bpm} BPM`, key].join(', '),
     };
+  });
+}
+
+/** 플리 하나만의 소리 방향으로 만든다. 리드와 느낌의 개수가 달라 조합이 늦게 겹친다. */
+export function directionPrompts(d: Direction, count: number, offset = 0): TrackPrompt[] {
+  const [lo, hi] = d.bpm;
+  return Array.from({ length: count }, (_, n) => {
+    const i = n + offset, bpm = lo + ((i * 5) % (hi - lo + 1)), key = KEYS[i % KEYS.length], round = Math.floor(i / d.names.length);
+    return { name: d.names[i % d.names.length] + (round ? ` ${round + 1}` : ''), bpm, key, prompt: [d.base, d.leads[i % d.leads.length], d.feels[i % d.feels.length], TAIL, `${bpm} BPM`, key].join(', ') };
   });
 }
 
