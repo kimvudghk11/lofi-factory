@@ -17,7 +17,7 @@ export function formatTimestamp(sec: number): string {
 
 const AI = new Set(['suno-paid', 'suno-free', 'stable-audio', 'ace-step']);
 
-const REQUEST = 'Got a genre or mood in mind? Leave it in the comments and it could be the next playlist.';
+const REQUEST = 'Got a genre or mood in mind? Leave it in the comments and it could be the next playlist.\nInstagram: https://www.instagram.com/woofgroove.official';
 
 /** 0:00부터 시작하는 목록은 유튜브 챕터가 된다. AI 곡이 하나라도 있으면 고지가 반드시 들어간다. */
 export function buildDescription(p: Project): string {
