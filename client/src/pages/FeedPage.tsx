@@ -77,7 +77,7 @@ function Playlists() {
   const shown = picked !== 'all' && size(picked) ? picked : 'all';
   if (!rows.length) return <p className="lead">아래에 느낌을 적으면 첫 플리가 만들어져요.</p>;
   return (
-    <section aria-label="내 플리">
+    <section className="library" aria-label="내 플리">
       <div className="groups">
         <button type="button" aria-pressed={shown === 'all'} onClick={() => setPicked('all')}>
           전체 <i>{rows.length}</i>
@@ -89,20 +89,22 @@ function Playlists() {
           </button>
         ))}
       </div>
-      <ul className="plays">
-        <li className="head" aria-hidden="true">
+      <div className="plays">
+        <div className="head" aria-hidden="true">
           <span>플리</span>
           <span>상태</span>
           <span className="num views">조회수</span>
           <span />
           <span />
-        </li>
-        {rows
-          .filter((r) => shown === 'all' || r.group === shown)
-          .map((r) => (
-            <Row key={r.project.id} {...r} />
-          ))}
-      </ul>
+        </div>
+        <ul>
+          {rows
+            .filter((r) => shown === 'all' || r.group === shown)
+            .map((r) => (
+              <Row key={r.project.id} {...r} />
+            ))}
+        </ul>
+      </div>
     </section>
   );
 }
