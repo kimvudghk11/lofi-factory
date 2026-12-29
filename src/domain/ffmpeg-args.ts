@@ -36,10 +36,22 @@ export const shortFrameArgs = (cover: string, out: string) => ['-y', '-hide_bann
   '[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[bg];' +
   '[b]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[v]', '-map', '[v]', '-frames:v', '1', '-update', '1', out];
 
-export const shortArgs = (frame: string, audio: string, start: number, clip: number, out: string) => [
+/** 30fps 프레임마다 저음 크기를 잰다. 킥 드럼에 맞춰 화면을 움직이는 데 쓴다. */
+export const bassArgs = (audio: string, start: number, clip: number) => ['-hide_banner', '-nostats', '-ss', String(start), '-t', String(clip), '-i', audio, '-map', '0:a:0',
+  '-af', 'aresample=44100,lowpass=f=140,asetnsamples=1470,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-', '-f', 'null', '-'];
+
+/** 멈춘 그림은 피드에서 바로 넘어간다. 첫 순간에 확 다가왔다가, 박자마다 고개를 끄덕이듯 움직이고, 천천히 가까워진다. */
+export const shortMotion = (beat: { period: number; phase: number }, clip: number) => {
+  const p = beat.period.toFixed(3), t = `(on+${(beat.period - beat.phase).toFixed(3)})`;
+  return 'scale=2160:3840,zoompan=d=1:fps=30:s=1080x1920:' +
+    `z='1.04+0.06*exp(-on/5)+0.05*on/${clip * 30}+0.025*exp(-mod(${t},${p})/4)':` +
+    `x='iw/2-iw/zoom/2+18*sin(PI*${t}/${p})':y='ih*0.55-ih/zoom*0.55'`;
+};
+
+export const shortArgs = (frame: string, audio: string, start: number, clip: number, out: string, motion: string) => [
   '-y', '-hide_banner', '-loop', '1', '-framerate', '30', '-i', frame, '-ss', String(start), '-t', String(clip), '-i', audio,
-  '-vf', 'format=yuv420p', '-af', `afade=t=in:d=1,afade=t=out:st=${clip - 2}:d=2`, '-map', '0:v:0', '-map', '1:a:0',
-  '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-c:a', 'aac', '-b:a', '192k', '-t', String(clip), '-movflags', '+faststart', out];
+  '-vf', `${motion},format=yuv420p`, '-af', `afade=t=in:d=0.05,afade=t=out:st=${clip - 2}:d=2`, '-map', '0:v:0', '-map', '1:a:0',
+  '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-threads', '4', '-c:a', 'aac', '-b:a', '192k', '-t', String(clip), '-movflags', '+faststart', out];
 
 export const rmsArgs = (audio: string) => ['-hide_banner', '-nostats', '-i', audio, '-map', '0:a:0',
   '-af', 'aresample=44100,asetnsamples=44100,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-', '-f', 'null', '-'];

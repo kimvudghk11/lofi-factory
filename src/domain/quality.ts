@@ -12,11 +12,10 @@ export function findIssues(rms: number[], lufs: number, wanted?: number): string
   if (n < 10) return ['너무 짧다'];
   const mid = [...rms].sort((a, b) => a - b)[Math.floor(n / 2)];
   if (lufs < -40) out.push('소리가 거의 없다');
-  // 시작과 끝의 빈 곳을 먼저 재고, 그 사이만 "중간 끊김"으로 본다.
+  // 끝의 빈 곳은 영상에서 저절로 잘리니 알리지 않는다. 시작과 끝을 먼저 재고, 그 사이만 "중간 끊김"으로 본다.
   let lead = 0; while (lead < n && rms[lead] < mid - 20) lead++;
   if (lead >= 4) out.push(`시작이 ${lead}초 비어 있다`);
   let tail = 0; while (tail < n && rms[n - 1 - tail] < mid - 25) tail++;
-  if (tail >= 8) out.push(`끝이 ${tail}초 비어 있다`);
   const body = rms.slice(lead, n - Math.max(tail, 8));
   let run = 0, longest = 0;
   for (const db of body) { run = db < mid - 25 ? run + 1 : 0; longest = Math.max(longest, run); }

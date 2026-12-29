@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { analyzeArgs, mixArgs, parseAnalysis, playlistArgs, rmsArgs, shortArgs, shortFrameArgs } from './domain/ffmpeg-args.ts';
-import { parseRmsLog, pickHighlight } from './domain/highlight.ts';
+import { analyzeArgs, bassArgs, mixArgs, parseAnalysis, playlistArgs, rmsArgs, shortArgs, shortFrameArgs, shortMotion } from './domain/ffmpeg-args.ts';
+import { findBeat, parseRmsLog, pickHighlight } from './domain/highlight.ts';
 import { audibleSeconds } from './domain/quality.ts';
 import { computeTimeline, CROSSFADE } from './domain/timeline.ts';
 import type { Track } from './domain/types.ts';
@@ -35,14 +37,22 @@ export async function render(dir: string, cover: string, tracks: Track[], progre
   progress(0, '곡 이어 붙이는 중');
   await run(dir, mixArgs(tracks, CROSSFADE, 'mix.m4a'), (s) => progress(Math.min(50, (s / total) * 50), '곡 이어 붙이는 중'));
   await run(dir, playlistArgs(cover, 'mix.m4a', total, 'playlist.mp4'), (s) => progress(Math.min(90, 50 + (s / total) * 40), '긴 영상 만드는 중'));
+  return { playlist: 'playlist.mp4', shorts: await renderShorts(dir, cover, tracks, progress), seconds: total };
+}
+
+/** 쇼츠마다 따로 그린 세로 그림(short-art-1.jpg)을 쓴다. 없으면 표지를 세로 화면에 맞춘다. */
+export async function renderShorts(dir: string, cover: string, tracks: Track[], progress: (pct: number, step: string) => void) {
   const shorts: string[] = [];
-  await run(dir, shortFrameArgs(cover, 'short-frame.png'));
+  let plain = false;
   for (const [i, t] of tracks.slice(0, 3).entries()) {
     progress(90 + i * 3, '쇼츠 만드는 중');
     const clip = Math.min(30, Math.floor(t.duration));
     const start = pickHighlight(parseRmsLog((await run(dir, rmsArgs(t.file))).stdout), clip, 10);
-    await run(dir, shortArgs('short-frame.png', t.file, start, clip, `short-${i + 1}.mp4`));
+    const art = `short-art-${i + 1}.jpg`, own = existsSync(join(dir, art));
+    if (!own && !plain) { await run(dir, shortFrameArgs(cover, 'short-frame.png')); plain = true; }
+    const beat = findBeat(parseRmsLog((await run(dir, bassArgs(t.file, start, clip))).stdout), t.bpm);
+    await run(dir, shortArgs(own ? art : 'short-frame.png', t.file, start, clip, `short-${i + 1}.mp4`, shortMotion(beat, clip)));
     shorts.push(`short-${i + 1}.mp4`);
   }
-  return { playlist: 'playlist.mp4', shorts, seconds: total };
+  return shorts;
 }

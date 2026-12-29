@@ -8,12 +8,14 @@ import { Store } from './store.ts';
 import * as realMedia from './media.ts';
 import { generators as realGenerators, type Engine, type Generator } from './generators.ts';
 import { askClaude, toDirection } from './ideas.ts';
+import { trends } from './trends.ts';
+import { channelNow, type Channel } from './channel.ts';
 import { engineOn, startEngine, stopEngine } from './engine.ts';
 import { buildProfile, buildPrompts, directionPrompts, guessTags, SOUNDS, TAGS, tracksNeeded } from './domain/style.ts';
 import { accepted, buildDescription, buildRightsCsv, computeTimeline, CROSSFADE } from './domain/timeline.ts';
 import { publishChecks } from './domain/checks.ts';
 import { findIssues, toLevels } from './domain/quality.ts';
-import { SOURCES, type Direction, type Idea, type Project, type Source, type Track, type TrackPrompt, type TrackStatus } from './domain/types.ts';
+import { SOURCES, type Context, type Direction, type Idea, type Project, type Source, type Track, type TrackPrompt, type TrackStatus } from './domain/types.ts';
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 const bad = (m: string) => new HttpError(400, m);
@@ -102,11 +104,11 @@ async function sendFile(req: IncomingMessage, res: ServerResponse, file: string)
 }
 
 export interface Job { id: string; projectId: string; title: string; kind: 'render' | 'generate'; pct: number; step: string; state: 'queued' | 'running' | 'done' | 'failed' | 'canceled'; auto?: boolean; local?: boolean; error?: string; at: string }
-export interface Deps { media: Pick<typeof realMedia, 'analyze' | 'render'>; generators: Record<Engine, Generator>; title(id: string): Promise<{ title: string; author: string }>; autoMs?: number; engineOn?(): Promise<boolean>; ask?(feeling: string, current?: Direction): Promise<Idea>; engine?: { start(): void; stop(): Promise<void> } }
+export interface Deps { media: Pick<typeof realMedia, 'analyze' | 'render' | 'renderShorts'>; generators: Record<Engine, Generator>; title(id: string): Promise<{ title: string; author: string }>; autoMs?: number; engineOn?(): Promise<boolean>; ask?(feeling: string, current?: Direction, context?: Context): Promise<Idea>; trends?(): Promise<string[]>; channel?(): Promise<Channel>; engine?: { start(): void; stop(): Promise<void> } }
 
 const realDeps: Deps = {
   media: realMedia, generators: realGenerators,
-  engineOn, ask: askClaude, engine: { start: startEngine, stop: stopEngine },
+  engineOn, ask: askClaude, trends, channel: channelNow, engine: { start: startEngine, stop: stopEngine },
   async title(id) {
     const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
     if (!r?.ok) throw bad('영상 정보를 가져올 수 없다. 공개 영상인지 확인한다.');
@@ -116,9 +118,11 @@ const realDeps: Deps = {
 };
 
 export function createApp(store: Store, deps: Deps = realDeps) {
-  const ask = async (feeling: string, current?: Direction) => {
+  const ask = async (feeling: string, current?: Direction, self?: string) => {
     if (!deps.ask) throw bad('제목 추천을 쓸 수 없어요');
-    try { return await deps.ask(feeling, current); } catch (e) { throw new HttpError(502, (e as Error).message); }
+    const recent = [...store.projects.values()].filter((p) => p.id !== self).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8)
+      .map((p) => ({ title: p.title, sound: p.direction?.base ?? (p.sounds ?? []).map((s) => SOUNDS[s]?.about ?? s).join(', '), leads: p.direction?.leads ?? [], bpm: p.direction?.bpm }));
+    try { return await deps.ask(feeling, current, { popular: await deps.trends?.() ?? [], recent }); } catch (e) { throw new HttpError(502, (e as Error).message); }
   };
   const direction = (v: unknown) => { try { return toDirection(v); } catch (e) { throw bad((e as Error).message); } };
   const plan = (p: Project, count: number, offset: number) => p.direction ? directionPrompts(p.direction, count, offset) : buildPrompts(p.sounds ?? [], p.tags, p.theme, count, offset);
@@ -129,7 +133,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
   const others = (p: Project) => [...store.projects.values()].filter((o) => o.id !== p.id);
   const total = (p: Project) => computeTimeline(accepted(p).map((t) => t.duration)).total;
   const view = (p: Project) => ({ ...p, seconds: total(p), needed: tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), checks: publishChecks(p, others(p)), description: buildDescription(p) });
-  const summary = (p: Project) => ({ waiting: p.tracks.filter((t) => t.status === 'candidate').length, count: p.tracks.length, picked: accepted(p).length, needed: tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), auto: p.auto === true, id: p.id, title: p.title, theme: p.theme, targetMinutes: p.targetMinutes, cover: p.cover, seconds: total(p), rendered: p.rendered !== null, ready: publishChecks(p, others(p)).every((c) => c.ok || !c.blocking) });
+  const summary = (p: Project) => ({ waiting: p.tracks.filter((t) => t.status === 'candidate').length, count: p.tracks.length, picked: accepted(p).length, needed: tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), auto: p.auto === true, keep: p.keep === true, id: p.id, title: p.title, theme: p.theme, targetMinutes: p.targetMinutes, cover: p.cover, seconds: total(p), rendered: p.rendered !== null, ready: publishChecks(p, others(p)).every((c) => c.ok || !c.blocking) });
 
   async function addTrack(p: Project, body: Buffer, ext: string, meta: { name: string; source: Source; prompt: string; bpm?: number; key?: string }, wanted?: number): Promise<Track> {
     const sha256 = createHash('sha256').update(body).digest('hex');
@@ -232,11 +236,15 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       };
     }
     if (route === 'GET jobs') return { jobs: showJobs(), engineOn: await deps.engineOn?.() ?? null };
+    if (route === 'GET youtube') {
+      // 연결이 안 돼도 앱은 그대로 쓴다.
+      try { return deps.channel ? { channel: await deps.channel() } : { error: '유튜브가 연결되지 않았어요.' }; } catch (e) { return { error: (e as Error).message }; }
+    }
     if (route === 'POST engine') {
       if (!deps.engine) throw bad('음악 엔진을 다룰 수 없어요');
       if ((await readJson(req)).on === true) { if (!await deps.engineOn?.()) deps.engine.start(); return { ok: true }; }
       for (const p of store.projects.values()) if (p.auto) { p.auto = false; await store.saveProject(p); }
-      for (const j of active()) if (j.kind === 'generate') j.state = 'canceled';
+      // 남은 곡은 취소하지 않는다. 다시 켜면 이어서 만든다.
       await deps.engine.stop();
       return { ok: true };
     }
@@ -300,6 +308,10 @@ export function createApp(store: Store, deps: Deps = realDeps) {
         ...(b.humanNote === undefined ? {} : { humanNote: text(b.humanNote, 2000, '작업 기록') }),
       };
       if (b.auto !== undefined) { p.auto = b.auto === true; p.autoError = undefined; }
+      if (b.keep !== undefined) {
+        p.keep = b.keep === true;
+        if (p.keep) { p.auto = false; for (const j of active()) if (j.projectId === p.id && j.kind === 'generate') j.state = 'canceled'; }
+      }
       if (b.sounds !== undefined) {
         p.sounds = soundList(b.sounds); p.direction = undefined;
         p.prompts = [...p.prompts.slice(0, p.nextPrompt), ...plan(p, 2 * tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), p.nextPrompt)];
@@ -320,7 +332,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       const said = text((await readJson(req)).text, 300, '바꾸고 싶은 점', 2);
       const why = [...new Set(p.tracks.filter((t) => t.status === 'rejected').flatMap((t) => t.why ?? []))];
       const current = p.direction ?? { bpm: [86, 100], base: SOUNDS[p.sounds?.[0] ?? 'cafe'].base, leads: SOUNDS[p.sounds?.[0] ?? 'cafe'].leads, feels: SOUNDS[p.sounds?.[0] ?? 'cafe'].feels, names: [] };
-      const idea = await ask(why.length ? `${said} (앞서 뺀 곡의 이유: ${why.join(', ')})` : said, current);
+      const idea = await ask(why.length ? `${said} (앞서 뺀 곡의 이유: ${why.join(', ')})` : said, current, p.id);
       p.direction = idea.direction;
       p.chat = [...(p.chat ?? []), { said, understood: idea.understood }].slice(-30);
       p.prompts = [...p.prompts.slice(0, p.nextPrompt), ...plan(p, 2 * tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), p.nextPrompt)];
@@ -370,6 +382,21 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       await store.saveProject(p);
       return view(p);
     }
+    if (route === 'POST projects/:id/shortart') {
+      const n = Number(url.searchParams.get('n')), body = await readBody(req, 20 << 20);
+      if (![1, 2, 3].includes(n)) throw bad('쇼츠는 세 개까지다');
+      if (imageExt(body) !== '.jpg') throw bad('JPG 그림만 넣을 수 있다');
+      await writeFile(join(store.dir(p.id), `short-art-${n}.jpg`), body);
+      return { ok: true };
+    }
+    if (route === 'POST projects/:id/shorts') {
+      const cover = p.cover, done = p.rendered;
+      if (!cover || !done) throw bad('긴 영상을 먼저 만든다');
+      return { job: start(p, 'render', '쇼츠 만들기', async (j) => {
+        done.shorts = await deps.media.renderShorts(store.dir(p.id), cover, structuredClone(accepted(p)), (pct, step) => { j.pct = pct; j.step = step; });
+        await store.saveProject(p);
+      }) };
+    }
     if (route === 'POST projects/:id/render') {
       const cover = p.cover;
       if (!accepted(p).length) throw bad('채택한 곡이 없다');
@@ -391,7 +418,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host)) throw new HttpError(403, '로컬 주소로만 연다');
       if (req.method !== 'GET' && req.headers.origin !== `http://${host}`) throw new HttpError(403, '스튜디오 화면에서만 바꿀 수 있다');
       const url = new URL(req.url ?? '/', `http://${host}`);
-      const file = /^\/files\/([0-9a-f-]{36})\/((?:track-[0-9a-f-]{36}|cover|playlist|short-\d)\.[a-z0-9]{3,4})$/.exec(url.pathname);
+      const file = /^\/files\/([0-9a-f-]{36})\/((?:track-[0-9a-f-]{36}|cover|playlist|short-\d|short-art-\d)\.[a-z0-9]{3,4})$/.exec(url.pathname);
       const exported = /^\/files\/([0-9a-f-]{36})\/(description\.txt|rights\.csv)$/.exec(url.pathname);
       if (url.pathname.startsWith('/api/')) {
         const out = await api(req, url);
