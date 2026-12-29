@@ -142,3 +142,4 @@ body[data-p=pick] .plhead{align-items:flex-start;flex-wrap:nowrap}.bar{gap:18px;
 
 /* 만드는 중 */
 .work{display:block}.work>span{display:block;margin-top:4px;font-size:12.5px;line-height:1.4;color:var(--soft)}.work .on{color:var(--go);font-weight:600}.work progress{display:block;width:100%;height:4px;margin-top:4px}.mineitem .work{padding-right:6px}.post .work,.job .work{max-width:320px}
+.ytlook small{display:block}.ytlook .en2{font-size:14px;color:var(--ink);margin:2px 0}

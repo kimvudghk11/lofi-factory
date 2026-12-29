@@ -4,6 +4,7 @@ import { open, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { buildDescription } from './domain/timeline.ts';
+import { videoTitles } from './domain/title.ts';
 import type { Project } from './domain/types.ts';
 
 // 키와 로그인 정보는 저장소 밖에 둔다.
@@ -78,12 +79,14 @@ export function publishTime(text: string, now = Date.now()): string {
 
 /** 언제나 비공개로 올린다. 사람이 시간을 정했을 때만 그때 공개되게 예약한다. */
 export function videoBody(p: Project, publishAt?: string) {
-  const genre = (p.direction?.base ?? 'jazzhop').split(',')[0].trim();
+  const genre = (p.direction?.base ?? 'jazzhop').split(',')[0].trim(), titles = videoTitles(p), description = buildDescription(p);
   return {
     snippet: {
-      title: `${p.title} | ${genre} to work, study & relax`.slice(0, 100), description: buildDescription(p), categoryId: '10', defaultLanguage: 'en',
+      title: titles.en, description, categoryId: '10', defaultLanguage: 'en',
       tags: [...new Set(['lofi', 'jazzhop', 'lofi jazz', genre, 'study music', 'work music', 'chill beats', 'instrumental', 'playlist'])],
     },
+    // 유튜브를 한국어로 쓰는 사람에게는 한국어 제목이 보인다.
+    localizations: { en: { title: titles.en, description }, ko: { title: titles.ko, description } },
     status: { privacyStatus: 'private', selfDeclaredMadeForKids: false, containsSyntheticMedia: true, ...(publishAt && { publishAt }) },
   };
 }
@@ -93,7 +96,7 @@ export async function upload(file: string, body: { status?: { publishAt?: string
   const f = await open(file);
   try {
     const { size } = await f.stat();
-    const start = await call(`https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&notifySubscribers=${!!body.status?.publishAt}`, {
+    const start = await call(`https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status,localizations&notifySubscribers=${!!body.status?.publishAt}`, {
       method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-length': String(size), 'x-upload-content-type': 'video/mp4' } });
     const session = start.headers.get('location');
     if (!session) throw new Error('유튜브가 업로드 주소를 주지 않았어요.');

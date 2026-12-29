@@ -24,7 +24,9 @@ export interface Track {
 export interface Direction { bpm: [number, number]; base: string; leads: string[]; feels: string[]; names: string[] }
 /** 새 플리를 기획할 때 함께 보는 것. popular는 요즘 인기 영상 제목, recent는 최근에 만든 플리의 소리다. */
 export interface Context { popular: string[]; recent: { title: string; sound: string; leads: string[]; bpm?: [number, number] }[] }
-export interface Idea { understood: string; titles: string[]; line: string; direction: Direction }
+/** 유튜브 제목에 넣을 문구. ko와 en은 듣는 순간의 기분, koFor와 enFor는 장르와 듣는 때다. */
+export interface Pitch { ko: string; koFor: string; en: string; enFor: string }
+export interface Idea { understood: string; titles: string[]; line: string; direction: Direction; pitch?: Pitch }
 /** 만들기 화면의 대화 한 번. */
 export interface Turn { said: string; understood: string }
 
@@ -36,6 +38,8 @@ export interface Project {
   tags: string[]; sounds?: string[]; prompts: TrackPrompt[]; nextPrompt: number; cover: string | null;
   tracks: Track[]; humanNote: string; rendered: Rendered | null;
   direction?: Direction; chat?: Turn[];
+  /** 유튜브에 올릴 제목. 보는 사람의 언어에 맞춰 하나가 보인다. */
+  titles?: { ko: string; en: string };
   /** 켜 두면 목표 길이의 2배가 모일 때까지 무료 엔진으로 곡을 채운다. */
   auto?: boolean; autoError?: string;
   /** 보관함에 둔 플리. 곡은 그대로 있고 언제든 꺼내 쓴다. */

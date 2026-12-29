@@ -7,7 +7,9 @@ test('유튜브에는 언제나 비공개와 AI 표시로 올린다', () => {
   const p = { title: 'a.', line: 'slow down.', tracks: [], direction: { base: 'guitar groove pop, warm' } } as unknown as Project;
   const { snippet, status } = videoBody(p);
   assert.deepEqual(status, { privacyStatus: 'private', selfDeclaredMadeForKids: false, containsSyntheticMedia: true });
-  assert.equal(snippet.title, 'a. | guitar groove pop to work, study & relax');
+  assert.equal(snippet.title, 'Playlist 🎧 a. | guitar groove pop for work, study & relax');
+  const both = videoBody({ ...p, titles: { ko: '한국어 제목', en: 'english title' } } as Project);
+  assert.equal(both.snippet.title, 'english title'); assert.equal(both.localizations.ko.title, '한국어 제목'); assert.equal(both.localizations.ko.description, both.snippet.description);
   assert.ok(snippet.tags.includes('guitar groove pop'));
 });
 

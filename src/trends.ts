@@ -1,14 +1,14 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { get } from './youtube.ts';
 
-const QUERIES = ['lofi playlist', 'jazzhop', 'lofi hip hop mix', 'cafe jazz playlist', 'groovy playlist for work', 'chill beats to study'];
+const QUERIES = ['lofi playlist', 'jazzhop', 'lofi hip hop mix', 'cafe jazz playlist', 'groovy playlist for work', 'chill beats to study', '재즈힙합 플레이리스트', '로파이 플리'];
 const DAYS = 60, KEEP_MS = 3 * 864e5;
 // 연주곡 플리에 참고가 안 되는 것: 노래 모음, 커버, 특정 가수·영화, 같은 제목을 찍어 내는 영상
 const OFF = /mashup|bollywood|hindi|slowed|reverb|cover|love song|sad song|lyrics|sukoon|tiny desk|spider|trending|viral|ultimate mind|kids|baby|qawwali|lagu|vocal/i;
 const HOLIDAY = /christmas|xmas|holiday|santa|thanksgiving|halloween|크리스마스|クリスマス/i;
 /** 성탄 음악은 11월부터 12월 20일까지만 참고한다. 그 뒤에 만들면 올릴 때는 이미 지났다. */
 const holidaySoon = (d: Date) => d.getMonth() === 10 || (d.getMonth() === 11 && d.getDate() <= 20);
-const FIT = /lo-?fi|jazz|beats|groov|chill|bossa|soul|r&b|funk|focus|study|work|cafe|coffee/i;
+const FIT = /lo-?fi|jazz|beats|groov|chill|bossa|soul|r&b|funk|focus|study|work|cafe|coffee|재즈|로파이|그루브/i;
 
 export interface Seen { title: string; perDay: number; subscribers: number; channel: string }
 

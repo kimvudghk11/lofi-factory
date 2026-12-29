@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, videoId } from '../src/server.ts';
 import { toIdea } from '../src/ideas.ts';
+import { pitchTitles } from '../src/domain/title.ts';
 import { aceStep } from '../src/generators.ts';
 import { Store } from '../src/store.ts';
 
@@ -275,4 +276,19 @@ test('영상을 만드는 동안에도 곡은 함께 만들고, 영상끼리는 
   } finally { release(); holdRender = undefined; }
   for (let i = 0; i < 200 && (await find(b.id, 'render')).state !== 'done'; i++) await new Promise((r) => setTimeout(r, 10));
   assert.ok((await call('GET', `/api/projects/${b.id}`)).json.rendered); assert.equal((await call('GET', `/api/projects/${c.id}`)).json.tracks.length, 2);
+});
+
+test('느낌으로 만든 플리는 한국어와 영어 제목을 갖고, 이름을 바꾸면 제목도 바뀐다', async () => {
+  const pitch = { ko: '틀자마자 나가고 싶어지는 그루브', koFor: '산책 · 카페', en: 'a walk with nowhere to be', enFor: 'groove pop for work' };
+  const p = (await call('POST', '/api/projects', { title: 'sea.', feeling: '바다', direction: RAW, pitch, targetMinutes: 60 })).json, at = `/api/projects/${p.id}`;
+  assert.deepEqual(p.titles, { ko: 'Playlist 🎧 틀자마자 나가고 싶어지는 그루브 | sea. | 산책 · 카페', en: 'Playlist 🎧 a walk with nowhere to be | sea. | groove pop for work' });
+  assert.match((await call('PATCH', at, { title: 'tide.' })).json.titles.ko, /\| tide\. \|/);
+  assert.equal((await call('PATCH', at, { titles: { ko: '내 제목', en: 'mine' } })).json.titles.ko, '내 제목');
+  assert.equal((await call('PATCH', at, { titles: { ko: '', en: 'mine' } })).status, 400);
+  const old = (await call('POST', '/api/projects', { title: 'b.', feeling: '바다', direction: RAW, targetMinutes: 60 })).json;
+  assert.match(old.titles.en, /^Playlist 🎧 b\. \| bossa jazzhop for/);
+});
+test('제목은 100자를 넘지 않고, 넘치면 뒤쪽부터 뺀다', () => {
+  const long = pitchTitles('a very long playlist name here.', { ko: '가'.repeat(40), koFor: '나'.repeat(30), en: 'x'.repeat(50), enFor: 'y'.repeat(40) });
+  assert.ok(long.en.length <= 100 && long.en.includes('playlist name') && !long.en.includes('yy'));
 });

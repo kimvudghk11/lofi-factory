@@ -260,7 +260,7 @@ function fresh() {
   const i = draft.idea, own = h('input', { maxlength: 60, placeholder: '직접 쓰기', 'aria-label': '제목 직접 쓰기', value: i && !i.titles.includes(draft.title) ? draft.title : '', oninput: (e) => { draft.title = e.target.value; document.querySelectorAll('.covers5 [aria-pressed]').forEach((b) => b.setAttribute('aria-pressed', 'false')); } });
   const start = act(async () => {
     if (!draft.title.trim()) throw new Error('제목을 골라 주세요');
-    const p = await api('POST', 'projects', { title: draft.title, line: i.line, feeling: draft.feeling, understood: i.understood, direction: i.direction, targetMinutes: draft.minutes });
+    const p = await api('POST', 'projects', { title: draft.title, line: i.line, feeling: draft.feeling, understood: i.understood, direction: i.direction, pitch: i.pitch, targetMinutes: draft.minutes });
     draft = { feeling: '', minutes: 60, idea: null, title: '', busy: false };
     // 표지는 새 플리마다 자동으로 다르게 만든다. 실패해도 플리는 그대로 쓴다.
     try { const [d] = drawDesigns(1, p.title); await api('POST', `projects/${p.id}/cover`, await coverFile(d, p.title)); used(d.scene); } catch (x) { toast(x.message, true); }
@@ -378,21 +378,22 @@ function nowDo(p, job, live) {
 }
 function publish(p, locked) {
   const save = (key) => act(async (e) => { await api('PATCH', `projects/${p.id}`, { [key]: e.target.value }); await draw(); toast('저장했어요'); });
-  const genre = (p.direction?.base ?? 'jazzhop').split(',')[0].trim(), title = `${p.title} | ${genre} to work, study & relax`, name = p.title.replace(/\W+/g, '-').replace(/-$/, '');
+  const saveTitle = (k) => act(async (e) => { await api('PATCH', `projects/${p.id}`, { titles: { ...p.titles, [k]: e.target.value } }); await draw(); toast('저장했어요'); });
+  const genre = (p.direction?.base ?? 'jazzhop').split(',')[0].trim(), { ko, en } = p.titles ?? { ko: p.title, en: p.title }, name = p.title.replace(/\W+/g, '-').replace(/-$/, '');
   const tags = [...new Set(['lofi', 'jazzhop', 'lofi jazz', genre, 'study music', 'work music', 'chill beats', 'instrumental', 'playlist', '로파이', '재즈힙합', '공부할 때 듣는 음악'])].join(', ');
   const paste = (label, text) => h('button', { type: 'button', class: 'give', 'aria-label': `${label} 복사`, onclick: copy(text) }, h('span', {}, label), h('b', {}, text.replace(/\s+/g, ' ')), icon('copy'));
   const take = (label, text, file, as) => h('a', { class: 'give', href: `/files/${p.id}/${file}`, download: as, 'aria-label': `${label} 받기` }, h('span', {}, label), h('b', {}, text), icon('save'));
   return h('div', { class: 'pub' }, h('div', { class: 'show' }, p.rendered ? h('video', { class: 'hero', controls: true, preload: 'none', poster: p.cover ? coverUrl(p) : null, src: `/files/${p.id}/${p.rendered.playlist}` }) : p.cover ? h('img', { class: 'hero', src: coverUrl(p), alt: '지금 표지' }) : h('div', { class: 'hero wait' }, '아래에서 표지를 골라 주세요'),
-      h('div', { class: 'ytlook' }, face(), h('div', {}, h('b', {}, title), h('small', {}, 'Woof Groove')))),
+      h('div', { class: 'ytlook' }, face(), h('div', {}, h('b', {}, ko), ko === en ? null : h('small', { class: 'en2' }, en), h('small', {}, 'Woof Groove')))),
     h('div', { class: 'do' }, nowDo(p, rendering(p.id), uploaded(p)),
-      h('section', {}, h('h2', {}, '유튜브에 넣을 것'), h('div', { class: 'gives' }, p.rendered ? take('영상', `${mins(p.rendered.seconds)}, mp4`, p.rendered.playlist, `${name}.mp4`) : null, p.cover ? take('썸네일', '표지 그림', p.cover, `${name}-cover${p.cover.slice(p.cover.lastIndexOf('.'))}`) : null, paste('제목', title), paste('설명', p.description), paste('태그', tags), paste('댓글', PINNED))),
-      h('details', { class: 'box' }, h('summary', {}, '제목과 소개 고치기'), h('div', { class: 'stack' }, field('플리 제목', h('input', { value: p.title, maxlength: 60, disabled: locked, onchange: save('title') })), field('한 줄 소개(영어)', h('input', { value: p.line, maxlength: 200, disabled: locked, onchange: save('line') })),
+      h('section', {}, h('h2', {}, '유튜브에 넣을 것'), h('div', { class: 'gives' }, p.rendered ? take('영상', `${mins(p.rendered.seconds)}, mp4`, p.rendered.playlist, `${name}.mp4`) : null, p.cover ? take('썸네일', '표지 그림', p.cover, `${name}-cover${p.cover.slice(p.cover.lastIndexOf('.'))}`) : null, paste('제목', en), ko === en ? null : paste('한국어', ko), paste('설명', p.description), paste('태그', tags), paste('댓글', PINNED))),
+      h('details', { class: 'box' }, h('summary', {}, '제목과 소개 고치기'), h('div', { class: 'stack' }, field('유튜브 제목(한국어)', h('input', { value: ko, maxlength: 100, disabled: locked, onchange: saveTitle('ko') })), field('유튜브 제목(영어)', h('input', { value: en, maxlength: 100, disabled: locked, onchange: saveTitle('en') })), p.direction ? btn('다른 제목 추천받기', act(async () => { toast('제목을 짓고 있어요. 10초쯤 걸려요'); await api('POST', `projects/${p.id}/titles`); await draw(); toast('새 제목으로 바꿨어요'); }), '', { disabled: locked }) : null, field('플리 이름', h('input', { value: p.title, maxlength: 60, disabled: locked, onchange: save('title') })), field('한 줄 소개(영어)', h('input', { value: p.line, maxlength: 200, disabled: locked, onchange: save('line') })),
         field('내가 한 작업', h('textarea', { rows: 3, value: p.humanNote, maxlength: 2000, disabled: locked, placeholder: '어떤 기준으로 골랐는지, 직접 연주한 부분이 있는지', onchange: save('humanNote') })), h('a', { href: `/files/${p.id}/rights.csv` }, '곡별 출처 기록 받기')))),
     h('div', { class: 'more' }, p.rendered ? shorts(p, locked) : null, covers(p, locked)));
 }
 
 // ---- 유튜브. 플리 제목으로 시작하는 긴 영상을 그 플리의 영상으로 본다.
-const uploaded = (p) => yt?.videos.find((v) => !v.short && v.title.toLowerCase().startsWith(p.title.toLowerCase()));
+const uploaded = (p) => yt?.videos.find((v) => !v.short && v.title.toLowerCase().includes(p.title.toLowerCase()));
 const PRIVACY = { public: '공개', private: '비공개', unlisted: '일부 공개' };
 const ago = (iso) => { const m = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
 const n = (x) => x.toLocaleString(), watch = (id) => `https://youtu.be/${id}`, out = { target: '_blank', rel: 'noreferrer' };

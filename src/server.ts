@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './store.ts';
 import * as realMedia from './media.ts';
 import { generators as realGenerators, type Engine, type Generator } from './generators.ts';
-import { askClaude, toDirection } from './ideas.ts';
+import { askClaude, toDirection, toPitch } from './ideas.ts';
 import { trends } from './trends.ts';
 import { channelNow, type Channel } from './channel.ts';
 import { engineOn, startEngine, stopEngine } from './engine.ts';
+import { pitchTitles, videoTitles } from './domain/title.ts';
 import { buildProfile, buildPrompts, directionPrompts, guessTags, SOUNDS, TAGS, tracksNeeded } from './domain/style.ts';
 import { accepted, buildDescription, buildRightsCsv, computeTimeline, CROSSFADE } from './domain/timeline.ts';
 import { publishChecks } from './domain/checks.ts';
@@ -132,7 +133,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
   const showJobs = () => jobs.map(({ work, ...j }) => j);
   const others = (p: Project) => [...store.projects.values()].filter((o) => o.id !== p.id);
   const total = (p: Project) => computeTimeline(accepted(p).map((t) => t.duration)).total;
-  const view = (p: Project) => ({ ...p, seconds: total(p), needed: tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), checks: publishChecks(p, others(p)), description: buildDescription(p) });
+  const view = (p: Project) => ({ ...p, titles: videoTitles(p), seconds: total(p), needed: tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), checks: publishChecks(p, others(p)), description: buildDescription(p) });
   const summary = (p: Project) => ({ waiting: p.tracks.filter((t) => t.status === 'candidate').length, count: p.tracks.length, picked: accepted(p).length, needed: tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), auto: p.auto === true, keep: p.keep === true, id: p.id, title: p.title, theme: p.theme, targetMinutes: p.targetMinutes, cover: p.cover, seconds: total(p), rendered: p.rendered !== null, ready: publishChecks(p, others(p)).every((c) => c.ok || !c.blocking) });
 
   async function addTrack(p: Project, body: Buffer, ext: string, meta: { name: string; source: Source; prompt: string; bpm?: number; key?: string }, wanted?: number): Promise<Track> {
@@ -288,6 +289,8 @@ export function createApp(store: Store, deps: Deps = realDeps) {
         prompts: [], nextPrompt: 0, ...(own ? { direction: own, chat: [{ said, understood: text(b.understood ?? '', 300, '이해한 내용') }] } : {}),
         cover: null, tracks: [], humanNote: '', rendered: null,
       };
+      const pitch = own && toPitch(b.pitch);
+      if (pitch) p.titles = pitchTitles(p.title, pitch);
       p.prompts = plan(p, 2 * tracksNeeded(minutes, ASSUMED_TRACK_SECONDS, CROSSFADE), 0);
       await store.saveProject(p);
       return view(p);
@@ -323,6 +326,10 @@ export function createApp(store: Store, deps: Deps = realDeps) {
         p.tracks.sort((x, y) => at(x) - at(y));
         p.rendered = null;
       }
+      if (b.titles !== undefined) {
+        const o = (b.titles ?? {}) as Record<string, unknown>, one = (v: unknown, name: string) => text(v, 100, name, 1).replace(/[<>]/g, '');
+        p.titles = { ko: one(o.ko, '한국어 제목'), en: one(o.en, '영어 제목') };
+      } else if (next.title && p.titles) p.titles = { ko: p.titles.ko.replace(p.title, () => next.title!), en: p.titles.en.replace(p.title, () => next.title!) };
       Object.assign(p, next);
       await store.saveProject(p);
       return view(p);
@@ -335,6 +342,15 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       p.direction = idea.direction;
       p.chat = [...(p.chat ?? []), { said, understood: idea.understood }].slice(-30);
       p.prompts = [...p.prompts.slice(0, p.nextPrompt), ...plan(p, 2 * tracksNeeded(p.targetMinutes, ASSUMED_TRACK_SECONDS, CROSSFADE), p.nextPrompt)];
+      await store.saveProject(p);
+      return view(p);
+    }
+    if (route === 'POST projects/:id/titles') {
+      // 소리 방향은 그대로 두고 제목 문구만 새로 받는다.
+      if (!p.direction) throw bad('느낌을 적어 만든 플리만 추천받을 수 있어요');
+      const { pitch } = await ask(`소리는 그대로 두고 유튜브 제목 문구(pitch)만 새로 지어 줘. 플리 이름: ${p.title} 지금 문구: ${videoTitles(p).ko}`.slice(0, 300), p.direction, p.id);
+      if (!pitch) throw new HttpError(502, '제목을 받지 못했어요. 다시 눌러 주세요.');
+      p.titles = pitchTitles(p.title, pitch);
       await store.saveProject(p);
       return view(p);
     }
