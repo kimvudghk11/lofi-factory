@@ -1,5 +1,5 @@
 // 표지를 그린다. 장면, 색, 방향을 섞고 플리 제목을 넣는다. 최근에 쓴 장면은 한 바퀴 돌 때까지 다시 쓰지 않는다.
-const SCENES = { counter: 'wide', trio: 'wide', stroll: 'wide', tide: 'wide', sit: 'wide', rain: 'tall', basset: 'solo', shiba: 'solo', terrier: 'solo' };
+const SCENES = { counter: 'wide', trio: 'wide', stroll: 'wide', tide: 'wide', scooter: 'wide', bench: 'wide', sit: 'wide', rain: 'tall', basset: 'solo', shiba: 'solo', terrier: 'solo' };
 const COLORS = [['#fcd451', '#d63a22'], ['#8ecbf3', '#c8321c'], ['#21396f', '#ffd35c'], ['#f0899c', '#fff6e0'], ['#6f63c9', '#ffd35c'], ['#2f7f6c', '#ffcf4a'], ['#8fe0bf', '#1f4a8f'], ['#e8643c', '#fff1cf'], ['#f4e6c8', '#28407f']];
 const DARK = new Set(['#21396f']); // 후드티와 외곽선이 묻히는 색에는 밝은 장면만 쓴다
 const any = (list) => list[Math.floor(Math.random() * list.length)];
@@ -12,7 +12,7 @@ export function drawDesigns(n) {
   const scenes = shuffle(Object.keys(SCENES)).sort((a, b) => old.includes(a) - old.includes(b)), colors = shuffle(COLORS);
   return scenes.slice(0, n).map((scene, i) => {
     let [bg, ink] = colors[i % colors.length];
-    if (DARK.has(bg) && ['terrier', 'trio', 'tide'].includes(scene)) [bg, ink] = any(COLORS.filter((c) => !DARK.has(c[0])));
+    if (DARK.has(bg) && ['terrier', 'trio', 'tide', 'scooter', 'bench'].includes(scene)) [bg, ink] = any(COLORS.filter((c) => !DARK.has(c[0])));
     return { scene, bg, ink, flip: Math.random() < .5 };
   });
 }
