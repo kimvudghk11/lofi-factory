@@ -1,0 +1,19 @@
+# 허용 목록 방식: 전부 막고 공개할 것만 연다. 새 파일은 여기 적기 전까지 올라가지 않는다.
+/*
+!/.gitignore
+!/README.md
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/src/
+!/web/
+!/test/
+!/scripts/
+.env*
+*.key
+*.log
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.mp4

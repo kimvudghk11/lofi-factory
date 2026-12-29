@@ -1,0 +1,30 @@
+export const SOURCES = ['suno-paid', 'suno-free', 'stable-audio', 'ace-step', 'own', 'licensed', 'unknown'] as const;
+export type Source = (typeof SOURCES)[number];
+export type TrackStatus = 'candidate' | 'accepted' | 'rejected';
+
+export interface Reference { id: string; url: string; videoId: string; title: string; author: string; tags: string[] }
+
+export interface Track {
+  id: string; file: string; name: string; status: TrackStatus; source: Source;
+  /** 받은 날. Suno는 유료 플랜의 허용된 다운로드만 상업 사용이 되므로 날짜가 증빙의 축이다. */
+  acquiredAt: string;
+  /** 라이선스 번호·링크, 또는 내가 직접 손댄 내용. */
+  note: string;
+  prompt: string; sha256: string; duration: number; lufs: number;
+  bpm?: number; key?: string;
+  /** 초마다의 크기(0~100). 파형을 그리고 음질을 검사하는 데 쓴다. */
+  levels?: number[];
+  /** 자동 검사가 찾은 문제. 비어 있으면 통과다. */
+  issues?: string[];
+}
+
+export interface TrackPrompt { name: string; prompt: string; bpm: number; key: string }
+export interface Rendered { playlist: string; shorts: string[]; at: string; seconds: number }
+
+export interface Project {
+  id: string; createdAt: string; title: string; line: string; theme: string; targetMinutes: number;
+  tags: string[]; sounds?: string[]; prompts: TrackPrompt[]; nextPrompt: number; cover: string | null;
+  tracks: Track[]; humanNote: string; rendered: Rendered | null;
+  /** 켜 두면 목표 길이의 2배가 모일 때까지 무료 엔진으로 곡을 채운다. */
+  auto?: boolean; autoError?: string;
+}

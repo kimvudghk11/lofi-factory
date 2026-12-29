@@ -1,0 +1,59 @@
+/* 색은 채널 고양이 그림에서 왔다: 민트 배경, 크림 글자, 주황 고양이. 주황은 재생 중인 것과 지금 할 일에만 쓴다. */
+:root{--base:#22332e;--rail:#1a2824;--panel:#2c413a;--lane:#1d2c27;--line:#40584f;--text:#f6f0dc;--soft:#a9bdb2;--mint:#79bfa3;--cream:#fff1b8;--cat:#ef9145;--bad:#ff9b8a}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;display:grid;grid-template:"side main" minmax(0,1fr) "deck deck" auto / 232px minmax(0,1fr);height:100vh;background:var(--base);color:var(--text);font:400 15px/1.55 "Gothic A1","Malgun Gothic",sans-serif;word-break:keep-all}
+h1{font-size:28px;line-height:1.25;font-weight:800;margin:0;letter-spacing:-.02em}h2{font-size:17px;font-weight:800;margin:0 0 10px}h3{font-size:14px;font-weight:800;margin:18px 0 6px}
+p{margin:0 0 10px;max-width:68ch}a{color:var(--mint)}.small{font-size:13px}.muted{color:var(--soft)}
+.side{grid-area:side;background:var(--rail);padding:18px 14px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.side>a{color:var(--soft);text-decoration:none;padding:9px 12px;border-radius:6px;font-weight:600}.side>a:hover{color:var(--text)}
+.side .brand{color:var(--cream);font-weight:800;font-size:18px;margin-bottom:12px}.side>a[aria-current]{background:var(--panel);color:var(--text)}
+.queue{margin-top:auto;padding:16px 4px 0}.queue h2{font-size:14px}
+.job{padding:9px 0;border-top:1px solid var(--line);font-size:13px}.job b{display:block}.job progress{width:100%;height:5px;accent-color:var(--cat)}.job.failed{color:var(--bad)}
+main{grid-area:main;overflow:auto;padding:24px 28px 60px;outline:0}
+.head{display:flex;gap:16px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:start}
+.panel{background:var(--panel);padding:18px;border-radius:8px}.panel+.panel{margin-top:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:120px}
+label{display:block;font-weight:600;font-size:13px;color:var(--soft)}
+input,select,textarea{font:inherit;color:var(--text);background:var(--lane);border:1px solid var(--line);border-radius:5px;padding:8px 10px;width:100%;margin-top:3px}
+textarea{resize:vertical;min-height:76px}input[type=range]{padding:0;border:0;accent-color:var(--mint)}
+button,.btn{font:600 14px/1.2 "Gothic A1","Malgun Gothic",sans-serif;border:1px solid var(--line);background:var(--lane);color:var(--text);border-radius:5px;padding:9px 13px;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover:not(:disabled),.btn:hover{border-color:var(--mint)}button:disabled{opacity:.4;cursor:not-allowed}
+button.main{background:var(--cat);border-color:var(--cat);color:#2b1503}button.mini{padding:5px 9px;font-size:13px}
+button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#10231c}button.no[aria-pressed=true]{background:var(--bad);border-color:var(--bad)}
+:focus-visible{outline:2px solid var(--cream);outline-offset:2px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
+/* 타임라인: 채택한 곡이 실제 길이만큼 놓인다 */
+.time{background:var(--lane);border-radius:8px;padding:12px 14px;margin-bottom:20px}
+.clips{display:flex;gap:2px;height:78px;overflow:hidden;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),var(--line) calc(25% - 1px) 25%)}
+.clip{position:relative;background:#35564b;border:0;border-radius:3px;padding:0;min-width:3px;overflow:hidden;cursor:grab;text-align:left}
+.clip canvas{position:absolute;inset:22px 0 4px;width:100%;height:calc(100% - 26px)}.clip span{position:absolute;top:0;left:0;font-size:12px;padding:3px 5px;white-space:nowrap;display:block;color:var(--cream)}
+.clip.on{background:#7a4c22}.clip.over{box-shadow:inset 4px 0 0 var(--cream)}
+.marks{display:flex;justify-content:space-between;font-size:12px;color:var(--soft);margin-top:6px;font-variant-numeric:tabular-nums}
+.list{list-style:none;margin:0;padding:0}
+.lane{display:grid;grid-template-columns:40px 190px minmax(80px,1fr) auto;gap:12px;align-items:center;padding:8px 10px;background:var(--lane);border-radius:6px;margin-bottom:5px;border-left:4px solid transparent}
+.lane.accepted{border-left-color:var(--mint)}.lane.rejected{opacity:.45}.lane.on{background:#35322a;border-left-color:var(--cat)}.lane.sel{box-shadow:0 0 0 1px var(--soft)}
+.lane canvas{width:100%;height:42px;cursor:pointer;display:block}.lane b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lane .more{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px;padding:4px 0 6px}.lane .more p{grid-column:1/-1;margin:0}
+.warn{color:var(--bad)}
+.play{width:36px;height:36px;border-radius:50%;padding:0}
+.project{display:grid;grid-template-columns:168px 1fr auto;gap:18px;align-items:center;padding:12px;border-radius:8px;color:inherit;text-decoration:none}.project:hover{background:var(--panel)}
+.project img,.project .none{width:168px;aspect-ratio:16/9;object-fit:cover;border-radius:5px;background:var(--lane)}.project b{font-size:18px;display:block}
+.fill{height:5px;background:var(--lane);border-radius:3px;overflow:hidden;margin-top:6px;max-width:260px}.fill i{display:block;height:100%;background:var(--mint)}
+.sound{display:block;width:100%;text-align:left;margin-bottom:5px}.sound small{display:block;font-weight:400;opacity:.8}
+.checks li{padding:7px 0 7px 24px;position:relative;border-top:1px solid var(--line)}.checks li::before{content:"✓";position:absolute;left:2px;color:var(--mint);font-weight:800}
+.checks .no::before{content:"!";color:var(--bad)}.checks .tip::before{content:"?";color:var(--soft)}.checks small{display:block;color:var(--soft)}
+.cover{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:5px;display:block;margin-bottom:8px}
+pre{white-space:pre-wrap;font:inherit;font-size:13px;max-height:220px;overflow:auto;background:var(--lane);padding:10px;margin:0 0 8px;border-radius:5px}
+details summary{cursor:pointer;font-weight:800;padding:6px 0}.prompt{padding:9px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:10px}
+.guide h2{margin-top:32px}.guide li{margin-bottom:7px;max-width:70ch}
+.deck{grid-area:deck;background:var(--rail);border-top:1px solid var(--line);display:grid;grid-template-columns:auto auto auto 210px minmax(100px,1fr) 130px;gap:10px;align-items:center;padding:9px 18px;position:relative}
+.deck .big{background:var(--cat);border-color:var(--cat);color:#2b1503;width:44px;height:44px;border-radius:50%;padding:0;font-size:16px}
+.deck .now{overflow:hidden}.deck .now b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.deck canvas{width:100%;height:44px;grid-column:5;grid-row:1}
+#seek{grid-column:5;grid-row:1;height:44px;margin:0;opacity:0;cursor:pointer}#seek:focus-visible{opacity:.4}.vol{font-size:12px}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--cream);color:#2b2410;padding:11px 16px;border-radius:6px;max-width:80vw;z-index:9}#toast:empty{display:none}#toast.err{background:var(--bad)}
+@media(max-width:1080px){.cols{grid-template-columns:1fr}}
+@media(max-width:760px){body{grid-template:"side" auto "main" minmax(0,1fr) "deck" auto / minmax(0,1fr)}.side{flex-direction:row;flex-wrap:wrap;padding:8px 12px;max-height:32vh}.side .brand{width:100%;margin:0;padding:4px 12px}.queue{width:100%;margin:0;padding:0 12px}.queue h2{display:none}
+main{padding:16px 14px 40px}.lane{grid-template-columns:40px minmax(0,1fr) auto}.lane>canvas{grid-column:1/-1;grid-row:2}.lane .more{grid-template-columns:1fr}.project{grid-template-columns:96px 1fr}.project img,.project .none{width:96px}
+.deck{grid-template-columns:auto auto auto 1fr}.deck canvas,#seek{grid-column:1/-1;grid-row:2}.vol{display:none}}

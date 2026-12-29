@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lofi-factory</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="side" aria-label="주 메뉴">
+  <a class="brand" href="#/">lofi-factory</a>
+  <a href="#/">내 플리</a><a href="#/refs">참고 영상</a><a href="#/guide">성장 가이드</a>
+  <section class="queue" aria-label="작업 대기열"><h2>작업 대기열</h2><p id="engine" class="small"></p><div id="jobs"></div></section>
+</nav>
+<main id="main" tabindex="-1"></main>
+<footer class="deck" aria-label="재생">
+  <button id="prev" aria-label="이전 곡">⏮</button><button id="play" class="big" aria-label="재생">▶</button><button id="next" aria-label="다음 곡">⏭</button>
+  <div class="now"><b id="nowName">곡을 고르면 여기서 재생된다</b><span id="nowTime" class="small"></span></div>
+  <canvas id="nowWave" height="44" aria-hidden="true"></canvas>
+  <input id="seek" type="range" min="0" max="1000" value="0" aria-label="재생 위치">
+  <label class="vol">음량<input id="vol" type="range" min="0" max="100" value="80"></label>
+</footer>
+<audio id="audio"></audio>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
