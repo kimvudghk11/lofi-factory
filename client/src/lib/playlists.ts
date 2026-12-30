@@ -93,3 +93,11 @@ export function sortByFlow(tracks: Track[]): Track[] {
   }
   return out;
 }
+
+/** 새 플리는 느낌을 확인할 만큼만 먼저 만든다. */
+export const FIRST_SONGS = 6;
+/** 맛보기만 나온 플리면 이어서 만들 곡 수, 아니면 0. 골라낼 여유로 세 곡을 더한다. */
+export const restOfSample = (p: Pick<ProjectView, 'tracks' | 'needed'>) =>
+  p.tracks.length && p.tracks.length <= FIRST_SONGS
+    ? Math.max(0, p.needed + 3 - p.tracks.filter((t) => t.status !== 'rejected').length)
+    : 0;

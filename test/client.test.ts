@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ago, clock, mins } from '../client/src/lib/format.ts';
-import { focusOf, groupOf, nextStep, progressOf, sortByFlow, videoOf, workLines } from '../client/src/lib/playlists.ts';
+import {
+  focusOf,
+  groupOf,
+  nextStep,
+  progressOf,
+  restOfSample,
+  sortByFlow,
+  videoOf,
+  workLines,
+} from '../client/src/lib/playlists.ts';
 import { longSlot, shortSlots, toInput } from '../client/src/lib/schedule.ts';
 import { parseRoute, pathTo } from '../client/src/lib/route.ts';
 import type { Channel, Job, ProjectSummary, Track, Video } from '../src/domain/types.ts';
@@ -66,6 +75,13 @@ test('다음 할 일은 만들기, 고르기, 영상, 올리기 차례로 바뀐
   assert.deepEqual(nextStep(project({ count: 25, seconds: 3600 })), { label: '영상 만들기', tab: 'publish' });
   assert.equal(nextStep(project({ count: 25, seconds: 3600, rendered: true })).label, '올리기');
 });
+test('맛보기만 나온 플리는 이어서 만들 곡 수를 알려 준다', () => {
+  const songs = (n: number, status = 'candidate') => Array.from({ length: n }, () => ({ status }) as Track);
+  assert.equal(restOfSample({ tracks: songs(6), needed: 41 }), 38);
+  assert.equal(restOfSample({ tracks: [...songs(4), ...songs(2, 'rejected')], needed: 41 }), 40);
+  assert.equal(restOfSample({ tracks: [], needed: 41 }), 0);
+  assert.equal(restOfSample({ tracks: songs(24), needed: 21 }), 0);
+});
 test('정렬해도 첫 곡은 그대로 두고 빠르기가 가까운 곡을 잇는다', () => {
   const tracks = [90, 120, 88, 100].map((bpm) => ({ bpm }) as Track);
   assert.deepEqual(
@@ -118,6 +134,9 @@ test('이미 예약한 영상을 피해 공개 시간을 고른다', () => {
   const videos = [v(false, 2027, 0, 1, 22), v(false, 2027, 0, 3, 22), v(true, 2027, 0, 4, 7)];
   assert.equal(toInput(longSlot([], now)), '2026-12-31T22:00');
   assert.equal(toInput(longSlot(videos, now)), '2027-01-05T22:00');
+  // 1월 6일은 수요일이라 건너뛰고 화, 목, 토에만 잡는다.
+  assert.equal(toInput(longSlot([], new Date(2027, 0, 5, 23))), '2027-01-07T22:00');
+  assert.equal(toInput(longSlot([], new Date(2027, 0, 9, 23))), '2027-01-12T22:00');
   assert.deepEqual(shortSlots(videos, 2, new Date(2027, 0, 3, 22), now).map(toInput), [
     '2027-01-05T07:00',
     '2027-01-06T07:00',

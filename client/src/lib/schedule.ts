@@ -6,12 +6,14 @@ const nextDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()
 const dates = (videos: Video[], short: boolean) =>
   videos.filter((v) => v.short === short).map((v) => new Date(v.publishAt ?? v.publishedAt));
 
-/** 긴 영상은 밤 10시. 다른 긴 영상과 이틀은 떨어뜨려 일주일에 서너 편을 넘지 않게 한다. */
+/** 긴 영상을 올리는 요일: 화, 목, 토. */
+const LONG_DAYS = [2, 4, 6];
+/** 긴 영상은 화, 목, 토 밤 10시. 다른 긴 영상과 이틀은 떨어뜨린다. */
 export function longSlot(videos: Video[], now = new Date()): Date {
   const taken = dates(videos, false);
   for (let day = nextDay(now); ; day = nextDay(day)) {
     const slot = at(day, 22);
-    if (taken.every((t) => Math.abs(+t - +slot) > 1.5 * DAY)) return slot;
+    if (LONG_DAYS.includes(day.getDay()) && taken.every((t) => Math.abs(+t - +slot) > 1.5 * DAY)) return slot;
   }
 }
 /** 쇼츠는 긴 영상이 공개된 다음 날부터 아침 7시에 하루 하나씩. 다른 쇼츠가 있는 날은 건너뛴다. */

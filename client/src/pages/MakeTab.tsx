@@ -7,7 +7,7 @@ import { Cover } from '../components/Playlist.tsx';
 import { Issues, TrackIcon, UnheardDot, VoteButtons } from '../components/Track.tsx';
 import { api, messageOf } from '../lib/api.ts';
 import { about, mins } from '../lib/format.ts';
-import { jobsOf, withStatus } from '../lib/playlists.ts';
+import { jobsOf, restOfSample, withStatus } from '../lib/playlists.ts';
 import { pathTo } from '../lib/route.ts';
 import { openAddFiles, openJobs, openMakeMore } from '../modals/modals.tsx';
 import { play, player, toggle } from '../state/player.ts';
@@ -107,11 +107,14 @@ export function MakeTab({ project: p }: TabProps) {
     live = jobsOf(jobs, p.id).filter((j) => j.kind === 'generate'),
     running = live.find((j) => j.state === 'running');
   const ahead = jobs.find((j) => j.state === 'running' && j.kind === 'generate' && j.projectId !== p.id);
+  const rest = live.length || p.auto ? 0 : restOfSample(p);
   const status = running
     ? `지금 만드는 곡: ${running.step}`
     : live.length
       ? `${ahead ? `${ahead.title} 다음에 ` : '곧 '}이어서 만들어요`
-      : `좋아요 ${withStatus(p, 'accepted').length}곡, ${mins(p.targetMinutes * 60)}이면 ${p.needed}곡쯤 필요해요`;
+      : rest
+        ? `맛보기 ${p.tracks.length}곡이 나왔어요. 들어 보고 마음에 들면 이어서 만드세요`
+        : `좋아요 ${withStatus(p, 'accepted').length}곡, ${mins(p.targetMinutes * 60)}이면 ${p.needed}곡쯤 필요해요`;
   // 새 곡이 앞에, 뺀 곡은 맨 뒤에 온다.
   const list = [...p.tracks]
     .reverse()
@@ -134,7 +137,9 @@ export function MakeTab({ project: p }: TabProps) {
           <div className="line">
             {live.length > 0 && <Btn run={openJobs}>작업 목록</Btn>}
             {!p.auto && <Btn run={fill}>알아서 채우기</Btn>}
-            <Btn run={() => openMakeMore(p)}>더 만들기</Btn>
+            <Btn className={rest ? 'go' : ''} run={() => openMakeMore(p, rest || undefined)}>
+              {rest ? '이어서 만들기' : '더 만들기'}
+            </Btn>
           </div>
         </header>
         {p.autoError && <p className="warn autoerror">{p.autoError}</p>}

@@ -7,6 +7,7 @@ import { api } from '../lib/api.ts';
 import { coverFile, drawDesigns, markUsed } from '../lib/cover.ts';
 import { pathTo } from '../lib/route.ts';
 import { clearDraft, draft, think } from '../state/draft.ts';
+import { FIRST_SONGS } from '../lib/playlists.ts';
 import { generate, refresh } from '../state/studio.ts';
 import { attempt } from '../state/ui.ts';
 
@@ -17,7 +18,6 @@ const EXAMPLES = [
 ];
 const COLORS = ['#ffd35c', '#9cc3f2', '#ff9f93', '#c8b6f7', '#8fd0b5'],
   CAST = ['basset', 'shiba', 'terrier'];
-const FIRST_SONGS = 6;
 
 /** 고른 제목으로 플리를 만들고, 표지를 그리고, 첫 곡들을 주문한다. */
 async function start(idea: Idea) {

@@ -113,9 +113,9 @@ function AddFiles({ project }: { project: ProjectView }) {
 }
 export const openAddFiles = (project: ProjectView) => openModal('내 음악 넣기', <AddFiles project={project} />);
 
-function MakeMore({ project }: { project: ProjectView }) {
+function MakeMore({ project, count }: { project: ProjectView; count: number }) {
   const engines = studio.use((s) => s.state?.engines) ?? [],
-    [amount, setAmount] = useState('6'),
+    [amount, setAmount] = useState(String(count)),
     [key, setKey] = useState(engines[0]?.key ?? 'ace-step');
   const make = async () => {
     const n = Number(amount),
@@ -144,7 +144,8 @@ function MakeMore({ project }: { project: ProjectView }) {
     </>
   );
 }
-export const openMakeMore = (project: ProjectView) => openModal('곡 더 만들기', <MakeMore project={project} />);
+export const openMakeMore = (project: ProjectView, count = 6) =>
+  openModal('곡 더 만들기', <MakeMore project={project} count={Math.min(60, count)} />);
 
 /** 쇼츠마다 다른 그림을 새로 그려 보낸다. */
 export async function sendShortArt(p: ProjectView) {
