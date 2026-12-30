@@ -112,37 +112,8 @@ export const shortFrameArgs = (cover: string, out: string) => [
   out,
 ];
 
-/** 30fps 프레임마다 저음 크기를 잰다. 킥 드럼에 맞춰 화면을 움직이는 데 쓴다. */
-export const bassArgs = (audio: string, start: number, clip: number) => [
-  '-hide_banner',
-  '-nostats',
-  '-ss',
-  String(start),
-  '-t',
-  String(clip),
-  '-i',
-  audio,
-  '-map',
-  '0:a:0',
-  '-af',
-  'aresample=44100,lowpass=f=140,asetnsamples=1470,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-',
-  '-f',
-  'null',
-  '-',
-];
-
-/** 멈춘 그림은 피드에서 바로 넘어간다. 첫 순간에 확 다가왔다가, 박자마다 고개를 끄덕이듯 움직이고, 천천히 가까워진다. */
-export const shortMotion = (beat: { period: number; phase: number }, clip: number) => {
-  const p = beat.period.toFixed(3),
-    t = `(on+${(beat.period - beat.phase).toFixed(3)})`;
-  return (
-    'scale=2160:3840,zoompan=d=1:fps=30:s=1080x1920:' +
-    `z='1.04+0.06*exp(-on/5)+0.05*on/${clip * 30}+0.025*exp(-mod(${t},${p})/4)':` +
-    `x='iw/2-iw/zoom/2+18*sin(PI*${t}/${p})':y='ih*0.55-ih/zoom*0.55'`
-  );
-};
-
-export const shortArgs = (frame: string, audio: string, start: number, clip: number, out: string, motion: string) => [
+/** 그림은 움직이지 않는다. 박자에 맞춰 움직여 봤더니 화면이 튀어 보기 불편했다. */
+export const shortArgs = (frame: string, audio: string, start: number, clip: number, out: string) => [
   '-y',
   '-hide_banner',
   '-loop',
@@ -158,7 +129,7 @@ export const shortArgs = (frame: string, audio: string, start: number, clip: num
   '-i',
   audio,
   '-vf',
-  `${motion},format=yuv420p`,
+  'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p',
   '-af',
   `afade=t=in:d=0.05,afade=t=out:st=${clip - 2}:d=2`,
   '-map',
@@ -169,6 +140,8 @@ export const shortArgs = (frame: string, audio: string, start: number, clip: num
   'libx264',
   '-preset',
   'veryfast',
+  '-tune',
+  'stillimage',
   '-crf',
   '20',
   '-threads',

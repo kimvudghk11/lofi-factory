@@ -5,16 +5,14 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import {
   analyzeArgs,
-  bassArgs,
   mixArgs,
   parseAnalysis,
   playlistArgs,
   rmsArgs,
   shortArgs,
   shortFrameArgs,
-  shortMotion,
 } from './domain/ffmpeg-args.ts';
-import { findBeat, parseRmsLog, pickHighlight } from './domain/highlight.ts';
+import { parseRmsLog, pickHighlight } from './domain/highlight.ts';
 import { audibleSeconds } from './domain/quality.ts';
 import { computeTimeline, CROSSFADE } from './domain/timeline.ts';
 import type { Track } from './domain/types.ts';
@@ -93,11 +91,7 @@ export async function renderShorts(
       await run(dir, shortFrameArgs(cover, 'short-frame.png'));
       plain = true;
     }
-    const beat = findBeat(parseRmsLog((await run(dir, bassArgs(t.file, start, clip))).stdout), t.bpm);
-    await run(
-      dir,
-      shortArgs(own ? art : 'short-frame.png', t.file, start, clip, `short-${i + 1}.mp4`, shortMotion(beat, clip)),
-    );
+    await run(dir, shortArgs(own ? art : 'short-frame.png', t.file, start, clip, `short-${i + 1}.mp4`));
     shorts.push(`short-${i + 1}.mp4`);
   }
   return shorts;
