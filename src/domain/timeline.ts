@@ -30,7 +30,12 @@ export function buildDescription(p: Project, lang: Lang | 'en' = 'en', line = p.
   const tracks = accepted(p);
   const { starts } = computeTimeline(tracks.map((t) => t.duration));
   const out = [line, '', ...tracks.map((t, i) => `${formatTimestamp(starts[i])} ${t.name}`), ''];
-  out.push(PHRASES[lang].ask, 'Instagram: https://www.instagram.com/woofgroove.official', '');
+  out.push(
+    PHRASES[lang].ask,
+    'Instagram: https://www.instagram.com/woofgroove.official',
+    'X: https://x.com/WoofGroove',
+    '',
+  );
   if (tracks.some((t) => AI.has(t.source))) out.push(PHRASES[lang].ai, '');
   out.push(hashtags(p));
   return out.join('\n').slice(0, 5000);

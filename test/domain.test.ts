@@ -130,6 +130,10 @@ test('곡 끝의 빈 소리는 길이에서 빼고, 섞을 때도 그 길이로 
   assert.match(mixArgs([{ file: 'a', lufs: -16, duration: 174 }], 4, 'o').join(' '), /atrim=end=174\.00/);
 });
 
+test('영상 설명에 인스타그램과 X 주소를 함께 적는다', () => {
+  const text = buildDescription(project([track('a')]));
+  assert.match(text, /instagram\.com\/woofgroove\.official\nX: https:\/\/x\.com\/WoofGroove\n/);
+});
 test('영어로만 올리는 채널이라 한글이 남아 있으면 올리지 못하게 막는다', () => {
   const ok = (over: Partial<Project>) => publishChecks(project([], over), []).find((c) => c.id === 'english')?.ok;
   assert.equal(ok({}), true);
