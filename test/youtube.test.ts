@@ -103,6 +103,10 @@ test('태그와 해시태그는 그 플리의 때, 장소, 쓰임에 맞춰 붙�
   for (const t of ['winter jazz', 'late night music', 'travel music', 'study music']) assert.ok(tags.includes(t), t);
   assert.ok(!tags.includes('running music'));
   assert.equal(new Set(tags).size, tags.length);
+  // 실제 검색어로 500자 가까이 채우되 넘기지 않는다. 띄어쓰기가 있는 태그는 따옴표까지 센다.
+  const size = tags.reduce((n, t) => n + t.length + (t.includes(' ') ? 3 : 1), 0);
+  assert.ok(size > 440 && size <= 480, String(size));
+  for (const t of ['lofi hip hop', 'music for studying', 'Woof Groove']) assert.ok(tags.includes(t), t);
   const last = videoBody(p).snippet.description.split('\n').at(-1)!;
   assert.match(last, /^#lofi #jazzhop /);
   assert.match(last, /#winterjazz/);
