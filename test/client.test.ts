@@ -8,6 +8,7 @@ import {
   nextStep,
   progressOf,
   restOfSample,
+  songsLeft,
   sortByFlow,
   videoOf,
   workLines,
@@ -65,6 +66,11 @@ test('영상과 곡을 함께 만들면 두 줄로 보여 주고 영상이 먼�
     { text: '곡 만드는 중 2/11', pct: 12 },
   ]);
 });
+test('같은 플리를 여러 번 주문해도 곡 줄은 하나만 보인다', () => {
+  assert.equal(workLines([job(), job({ id: 'k', step: '28곡' })], 'a', true).length, 1);
+  const running = job({ id: 'k', state: 'running', step: 'Slow Pour (4/6)', pct: 50 });
+  assert.deepEqual(workLines([job(), running], 'a', true), [{ text: '곡 만드는 중 4/6', pct: 50 }]);
+});
 test('엔진이 꺼져 있으면 기다리는 이유를 알려 준다', () => {
   assert.equal(workLines([job()], 'a', false)[0].text, '엔진을 켜면 곡을 만들어요');
   assert.equal(workLines([job()], 'a', true)[0].text, '곡 만들 차례 기다리는 중');
@@ -82,6 +88,13 @@ test('맛보기만 나온 플리는 이어서 만들 곡 수를 알려 준다', 
   assert.equal(restOfSample({ tracks: [...songs(4), ...songs(2, 'rejected')], needed: 41 }), 40);
   assert.equal(restOfSample({ tracks: [], needed: 41 }), 0);
   assert.equal(restOfSample({ tracks: songs(24), needed: 21 }), 0);
+});
+test('더 만들 곡 수는 플리 길이를 채울 만큼 제안하고, 뺀 곡은 세지 않는다', () => {
+  const songs = (n: number, status = 'candidate') => Array.from({ length: n }, () => ({ status }) as Track);
+  assert.equal(songsLeft({ tracks: songs(24), needed: 41 }), 20);
+  assert.equal(songsLeft({ tracks: [...songs(20), ...songs(4, 'rejected')], needed: 41 }), 24);
+  assert.equal(songsLeft({ tracks: [], needed: 41 }), 44);
+  assert.equal(songsLeft({ tracks: songs(50), needed: 41 }), 0);
 });
 test('정렬해도 첫 곡은 그대로 두고 빠르기가 가까운 곡을 잇는다', () => {
   const tracks = [90, 120, 88, 100].map((bpm) => ({ bpm }) as Track);
@@ -184,4 +197,16 @@ test('쇼츠 세 개는 장면, 색, 구도, 배경이 서로 다르다', () => 
   }
   assert.ok(drawShorts(3, 'last bus home.', '').every((d) => d.full)); // 그 플리에 맞춰 그린 그림이 먼저다
   assert.ok(drawShorts(3, 'last bus home.', '', true).every((d) => !d.full)); // 새로 넣기를 누르면 다른 그림을 쓴다
+});
+test('바, 농구장, 눈 온 카페 플리는 표지와 쇼츠 세 장을 모두 전용 그림으로 쓴다', () => {
+  for (const title of ['velvet hour.', 'half court.', 'snowed in.']) {
+    const [cover] = drawDesigns(1, title, ''),
+      shorts = drawShorts(3, title, '');
+    assert.ok(cover.full, title);
+    assert.ok(
+      shorts.every((d) => d.full && d.hook),
+      title,
+    );
+    assert.equal(new Set([cover, ...shorts].map((d) => d.scene)).size, 4, title);
+  }
 });

@@ -11,6 +11,7 @@
     "prestart": "npm run build",
     "dev": "vite client",
     "build": "vite build client",
+    "app": "node scripts/windows-app.mjs",
     "engine": "node scripts/engine.mjs",
     "test": "node --test --test-timeout=20000 \"test/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json && tsc -p client/tsconfig.json",

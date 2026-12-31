@@ -75,9 +75,9 @@ function Blank() {
       value={minutes}
       onChange={(e) => draft.set({ minutes: +e.target.value })}
     >
-      {[60, 120, 180].map((m) => (
+      {[60, 90, 120, 180].map((m) => (
         <option key={m} value={m}>
-          {m / 60}시간
+          {Math.floor(m / 60)}시간{m % 60 ? ` ${m % 60}분` : ''}
         </option>
       ))}
     </select>

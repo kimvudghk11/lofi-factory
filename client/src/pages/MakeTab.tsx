@@ -7,7 +7,7 @@ import { Cover } from '../components/Playlist.tsx';
 import { Issues, TrackIcon, UnheardDot, VoteButtons } from '../components/Track.tsx';
 import { api, messageOf } from '../lib/api.ts';
 import { about, mins } from '../lib/format.ts';
-import { jobsOf, restOfSample, withStatus } from '../lib/playlists.ts';
+import { jobsOf, restOfSample, songsLeft, withStatus } from '../lib/playlists.ts';
 import { pathTo } from '../lib/route.ts';
 import { openAddFiles, openJobs, openMakeMore } from '../modals/modals.tsx';
 import { play, player, toggle } from '../state/player.ts';
@@ -137,7 +137,10 @@ export function MakeTab({ project: p }: TabProps) {
           <div className="line">
             {live.length > 0 && <Btn run={openJobs}>작업 목록</Btn>}
             {!p.auto && <Btn run={fill}>알아서 채우기</Btn>}
-            <Btn className={rest ? 'go' : ''} run={() => openMakeMore(p, rest || undefined)}>
+            <Btn
+              className={rest ? 'go' : ''}
+              run={() => openMakeMore(p, live.length || p.auto ? undefined : songsLeft(p) || undefined)}
+            >
               {rest ? '이어서 만들기' : '더 만들기'}
             </Btn>
           </div>
