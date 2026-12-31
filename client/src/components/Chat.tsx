@@ -14,7 +14,10 @@ export const Reply = ({ children }: { children: ReactNode }) => (
 export const EnglishPrompt = ({ direction: d }: { direction?: Direction }) =>
   d ? (
     <details>
-      <summary>음악 엔진에 보내는 영어 보기</summary>
+      <summary>
+        <Icon name="caret" />
+        음악 엔진에 보내는 영어 보기
+      </summary>
       <p className="en">{`${d.base}. ${d.leads.join(', ')}. ${d.feels.join(', ')}. ${d.bpm[0]}~${d.bpm[1]} BPM`}</p>
     </details>
   ) : null;

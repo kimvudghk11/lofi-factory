@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { clock } from '../lib/format.ts';
 import { pathTo } from '../lib/route.ts';
-import { load } from '../lib/storage.ts';
-import { currentTrack, jump, player, seek, setVolume, step, toggle, vote } from '../state/player.ts';
+import { currentTrack, jump, player, seek, setVolume, step, toggle, toggleMute, vote } from '../state/player.ts';
 import { attempt, closeModal, ui } from '../state/ui.ts';
 import { Press, RoundBtn } from './Button.tsx';
 import { Icon } from './Icon.tsx';
@@ -24,6 +23,7 @@ function onKey(e: KeyboardEvent) {
     void attempt(toggle);
   } else if (key === 'a' && track && deck) void attempt(() => vote(track, 'accepted', deck.project));
   else if (key === 'x' && track && deck) void attempt(() => vote(track, 'rejected', deck.project));
+  else if (key === 'm') toggleMute();
   else if (key === 'n') step(1);
   else if (key === 'b') step(-1);
   else if (key === 'arrowright' && !on('input')) jump(10);
@@ -31,8 +31,8 @@ function onKey(e: KeyboardEvent) {
 }
 
 export function PlayerBar() {
-  const { track, deck, paused, time } = player.use((s) => s),
-    [volume, setLevel] = useState(() => load('volume', 80));
+  const { track, deck, paused, time, volume, muted } = player.use((s) => s),
+    level = muted ? 0 : volume;
   useEffect(() => {
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
@@ -64,19 +64,21 @@ export function PlayerBar() {
           step(1);
         }}
       />
-      <label className="vol">
-        음량
+      <div className="vol">
+        <RoundBtn
+          icon={level === 0 ? 'mute' : level < 50 ? 'volumeLow' : 'volume'}
+          label={level === 0 ? '소리 켜기 (M)' : '음소거 (M)'}
+          run={toggleMute}
+        />
         <input
           type="range"
+          aria-label="음량"
           min={0}
           max={100}
-          value={volume}
-          onChange={(e) => {
-            setLevel(+e.target.value);
-            setVolume(+e.target.value);
-          }}
+          value={level}
+          onChange={(e) => setVolume(+e.target.value)}
         />
-      </label>
+      </div>
       <input
         id="seek"
         type="range"

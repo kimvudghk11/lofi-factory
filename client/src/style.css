@@ -78,11 +78,7 @@ button:disabled {
 svg {
   width: 22px;
   height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  fill: currentColor;
   flex: none;
 }
 :focus-visible {
@@ -190,11 +186,40 @@ progress {
   background: var(--go);
   color: #fff;
 }
-.loved {
+/* 좋아요와 별로예요: 누르기 전에도 색으로 구분되고, 누르면 꽉 찬다 */
+.vote {
+  width: 36px;
+  height: 36px;
+  margin: 0 6px;
+}
+.vote svg,
+.songs .vote svg {
+  width: 18px;
+  height: 18px;
+}
+.vote.like {
+  background: rgba(207, 63, 43, 0.13);
   color: var(--go);
 }
-.loved path {
-  fill: currentColor;
+.vote.nope {
+  background: var(--tint);
+  color: var(--ink);
+}
+.vote.like:hover:not(:disabled) {
+  background: rgba(207, 63, 43, 0.26);
+}
+.vote.nope:hover:not(:disabled) {
+  background: rgba(43, 36, 32, 0.22);
+}
+.vote.like[aria-pressed='true'],
+.vote.like[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--go);
+  color: #fff;
+}
+.vote.nope[aria-pressed='true'],
+.vote.nope[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--ink);
+  color: #fff;
 }
 .face {
   width: 42px;
@@ -351,7 +376,7 @@ body[data-p='make'] main {
 .vol {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   font-size: 14px;
 }
 .vol input {
@@ -783,7 +808,7 @@ body.tabbed .studio {
 .mineitem a {
   flex: 1;
   min-width: 0;
-  padding: 8px 0 8px 8px;
+  padding: 8px;
   gap: 8px;
 }
 .mineitem img {
@@ -792,9 +817,6 @@ body.tabbed .studio {
 }
 .mineitem b {
   font-size: 15px;
-}
-.mineitem .round {
-  width: 40px;
 }
 .soon {
   background: var(--card);
@@ -1026,21 +1048,22 @@ video.hero {
   font-weight: 700;
   border-radius: 10px;
 }
-.fold > summary::-webkit-details-marker {
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
   display: none;
 }
-.fold > summary::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border: solid var(--ink);
-  border-width: 0 2.5px 2.5px 0;
-  transform: rotate(-45deg);
-  margin: 0 4px;
+summary .i-caret {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+  transform: rotate(-90deg);
   transition: transform 0.15s;
 }
-.fold[open] > summary::before {
-  transform: rotate(45deg);
+details[open] > summary .i-caret {
+  transform: none;
 }
 .fold > summary i {
   font-style: normal;
@@ -1068,6 +1091,12 @@ video.hero {
   background: var(--go);
   color: #fff;
   white-space: nowrap;
+}
+.ytb svg {
+  width: 11px;
+  height: 11px;
+  margin-right: 3px;
+  vertical-align: -1px;
 }
 .ytb.private,
 .ytb.unlisted {
@@ -1110,7 +1139,7 @@ video.hero {
   font-size: 14px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .fold > summary::before {
+  summary .i-caret {
     transition: none;
   }
 }
@@ -1412,18 +1441,6 @@ h2 {
 .mh h2 {
   font-size: 21px;
 }
-svg {
-  stroke-width: 1.9;
-}
-.i-play,
-.i-prev,
-.i-next,
-.i-pause {
-  fill: currentColor;
-}
-.i-more {
-  stroke-width: 3;
-}
 .fold > summary i,
 .mine .fold > summary i {
   background: none;
@@ -1432,11 +1449,6 @@ svg {
   padding: 0;
   min-width: 0;
   font-size: 14px;
-}
-.fold > summary::before {
-  border-width: 0 2px 2px 0;
-  width: 7px;
-  height: 7px;
 }
 .tabs {
   background: var(--tint);
@@ -1537,10 +1549,10 @@ select.pickview {
   background: var(--go);
   flex: none;
 }
-.songs .round:not(.loved) {
+.songs .round:not(.vote) {
   color: var(--soft);
 }
-.songs .round:hover {
+.songs .round:not(.vote):hover {
   color: var(--ink);
 }
 .why {
@@ -1587,12 +1599,6 @@ select.pickview {
 .songs .song .new {
   display: inline-block;
   margin: 0 0 2px 8px;
-}
-.nav svg {
-  fill: none;
-}
-.i-pause {
-  stroke-width: 4;
 }
 .tabs {
   scrollbar-width: none;
@@ -1747,12 +1753,12 @@ body[data-p='pick'] .plhead {
 .cols,
 .song {
   display: grid;
-  grid-template-columns: 28px 64px minmax(0, 1fr) 96px 56px;
+  grid-template-columns: 28px 64px minmax(0, 1fr) 96px 72px;
   gap: 14px;
   align-items: center;
 }
 .cols {
-  padding: 0 166px 8px 18px;
+  padding: 0 190px 8px 18px;
   font-size: 13px;
   color: var(--soft);
   font-weight: 500;
@@ -1769,7 +1775,7 @@ body[data-p='pick'] .plhead {
 }
 .song {
   min-height: 56px;
-  padding: 6px 6px 6px 10px;
+  padding: 6px 22px 6px 10px;
 }
 .no,
 .num {

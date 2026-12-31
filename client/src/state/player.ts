@@ -19,12 +19,15 @@ interface Last {
 
 const SAMPLE_SECONDS = 30;
 const audio = new Audio();
-audio.volume = load('volume', 80) / 100;
+const savedVolume = load('volume', 80);
+audio.volume = savedVolume / 100;
 
 export const player = createStore({
   track: null as Track | null,
   deck: null as Deck | null,
   paused: true,
+  volume: savedVolume,
+  muted: false,
   time: 0,
   /** 곡마다 가운데 30초만 듣는다. */
   sample: load('sample', false),
@@ -99,9 +102,19 @@ export function seek(seconds: number) {
   tick();
 }
 export const jump = (seconds: number) => seek(audio.currentTime + seconds);
+let lastVolume = savedVolume || 80; // 0까지 내린 뒤 스피커를 누르면 돌아갈 크기
 export function setVolume(percent: number) {
   audio.volume = percent / 100;
+  audio.muted = false;
+  if (percent >= 10) lastVolume = percent; // 0으로 끌어내리며 지나간 작은 값은 기억하지 않는다
   save('volume', percent);
+  player.set({ volume: percent, muted: false });
+}
+export function toggleMute() {
+  const { volume, muted } = player.get();
+  if (!volume) return setVolume(lastVolume);
+  audio.muted = !muted;
+  player.set({ muted: !muted });
 }
 export function setSample(sample: boolean) {
   from = audio.currentTime;

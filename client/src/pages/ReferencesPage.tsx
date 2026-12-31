@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon.tsx';
 import { useState } from 'react';
 import type { Reference } from '../../../src/domain/types.ts';
 import { Btn, External, Press } from '../components/Button.tsx';
@@ -28,6 +29,7 @@ function Card({ reference: r }: { reference: Reference }) {
       <small>{r.author}</small>
       <details>
         <summary>
+          <Icon name="caret" />
           {all
             .filter((t) => tags.includes(t.key))
             .map((t) => t.label)

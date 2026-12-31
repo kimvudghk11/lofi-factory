@@ -8,13 +8,13 @@ import { closeModal, openModal, toast } from '../state/ui.ts';
 import { Press } from './Button.tsx';
 import { Icon, type IconName } from './Icon.tsx';
 import { ModalActions } from './Modal.tsx';
-import { Cover, Fold, PlayProject, privacyOf, WorkStatus } from './Playlist.tsx';
+import { Cover, Fold, privacyOf, WorkStatus } from './Playlist.tsx';
 
 const MENU: [href: string, label: string, icon: IconName, page: string][] = [
   ['#/', '피드', 'home', 'feed'],
   ['#/new', '만들기', 'chat', 'new'],
   ['#/refs', '참고 영상', 'star', 'refs'],
-  ['#/channel', '내 채널', 'play', 'channel'],
+  ['#/channel', '내 채널', 'youtube', 'channel'],
   ['#/guide', '채널 키우기', 'chart', 'guide'],
 ];
 
@@ -40,7 +40,6 @@ function Item({ project: p, current }: { project: ProjectSummary; current: boole
           <WorkStatus id={p.id} />
         </span>
       </a>
-      {p.count > 0 && <PlayProject project={p} />}
     </div>
   );
 }

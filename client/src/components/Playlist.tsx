@@ -70,7 +70,14 @@ export const videoLine = (v: Video) =>
 export const watchUrl = (id: string) => `https://youtu.be/${id}`;
 export const VideoBadge = ({ video }: { video: Video }) => (
   <span className={`ytb ${video.privacy}`} title={videoLine(video)}>
-    {video.privacy === 'public' ? '✓ 유튜브' : `유튜브 ${privacyOf(video)}`}
+    {video.privacy === 'public' ? (
+      <>
+        <Icon name="check" />
+        유튜브
+      </>
+    ) : (
+      `유튜브 ${privacyOf(video)}`
+    )}
   </span>
 );
 
@@ -102,6 +109,7 @@ export function Fold({
       }}
     >
       <summary>
+        <Icon name="caret" />
         {tone && <span className={`dot ${tone}`} />}
         {title}
         <i>{size}</i>

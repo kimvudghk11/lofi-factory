@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon.tsx';
 import { useState } from 'react';
 import type { ProjectView, Reference, Source, Track } from '../../../src/domain/types.ts';
 import { Btn } from '../components/Button.tsx';
@@ -62,7 +63,9 @@ function TrackInfo({ project, track: t }: { project: ProjectView; track: Track }
       {!!t.issues?.length && <p className="warn">{t.issues.join(', ')}</p>}
       {t.prompt && (
         <details>
-          <summary>이 곡을 만든 영어 프롬프트</summary>
+          <summary>
+            <Icon name="caret" />이 곡을 만든 영어 프롬프트
+          </summary>
           <p className="en">{t.prompt}</p>
         </details>
       )}

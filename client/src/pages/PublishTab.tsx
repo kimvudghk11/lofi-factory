@@ -167,7 +167,10 @@ function ForYoutube({ project: p }: { project: ProjectView }) {
     name = p.title.replace(/\W+/g, '-').replace(/-$/, '');
   return (
     <details className="box">
-      <summary>직접 올릴 때 쓸 파일과 글</summary>
+      <summary>
+        <Icon name="caret" />
+        직접 올릴 때 쓸 파일과 글
+      </summary>
       <div className="gives">
         {p.rendered && (
           <Take
@@ -209,7 +212,10 @@ function Texts({ project: p, locked, details }: TabProps & { details: RefObject<
   };
   return (
     <details className="box" ref={details}>
-      <summary>제목과 소개 고치기</summary>
+      <summary>
+        <Icon name="caret" />
+        제목과 소개 고치기
+      </summary>
       <div className="stack">
         <SaveField
           label="유튜브 제목(한국어)"

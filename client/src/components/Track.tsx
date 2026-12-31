@@ -6,20 +6,22 @@ import { Icon } from './Icon.tsx';
 /** 좋아요와 별로예요. 다시 누르면 취소된다. */
 export function VoteButtons({ track, project, named = true }: { track: Track; project: ProjectView; named?: boolean }) {
   const label = (text: string) => (named ? `${track.name} ${text}` : text),
-    liked = track.status === 'accepted';
+    liked = track.status === 'accepted',
+    disliked = track.status === 'rejected';
   return (
     <>
       <RoundBtn
-        icon="heart"
+        icon={liked ? 'heartFill' : 'heart'}
         label={label('좋아요')}
-        className={liked ? 'loved' : ''}
+        className="vote like"
         aria-pressed={liked}
         run={() => vote(track, 'accepted', project)}
       />
       <RoundBtn
         icon="x"
         label={label('별로예요')}
-        aria-pressed={track.status === 'rejected'}
+        className="vote nope"
+        aria-pressed={disliked}
         run={() => vote(track, 'rejected', project)}
       />
     </>
