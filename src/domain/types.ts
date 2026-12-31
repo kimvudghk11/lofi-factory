@@ -1,3 +1,5 @@
+import type { TopicGroup } from './topics.ts';
+
 export const SOURCES = ['suno-paid', 'suno-free', 'stable-audio', 'ace-step', 'own', 'licensed', 'unknown'] as const;
 export type Source = (typeof SOURCES)[number];
 export type TrackStatus = 'candidate' | 'accepted' | 'rejected';
@@ -46,6 +48,9 @@ export interface Direction {
 /** 새 플리를 기획할 때 함께 보는 것. popular는 요즘 인기 영상 제목, recent는 최근에 만든 플리의 소리다. */
 export interface Context {
   popular: string[];
+  /** 만드는 사람이 바라는 썸네일 분위기와, 이미 쓴 그림들. */
+  look?: string;
+  covers?: string[];
   recent: { title: string; sound: string; leads: string[]; bpm?: [number, number] }[];
 }
 /** 유튜브 제목에 넣을 문구. ko와 en은 듣는 순간의 기분, koFor와 enFor는 장르와 듣는 때다. */
@@ -61,6 +66,8 @@ export interface Idea {
   line: string;
   direction: Direction;
   pitch?: Pitch;
+  hooks?: string[];
+  art?: string;
 }
 /** 만들기 화면의 대화 한 번. */
 export interface Turn {
@@ -77,6 +84,8 @@ export interface TrackPrompt {
 export interface Rendered {
   playlist: string;
   shorts: string[];
+  /** 인스타 피드용 4:5 영상. 이 기능이 생기기 전 플리에는 없다. */
+  feeds?: string[];
   at: string;
   seconds: number;
 }
@@ -87,8 +96,25 @@ export type UploadKey = (typeof UPLOADS)[number];
 export interface UploadItem {
   what: UploadKey;
   at?: string;
-  ko?: string;
   en?: string;
+}
+
+export interface TrendVideo {
+  id: string;
+  title: string;
+  name: string;
+  subscribers: number;
+  perDay: number;
+}
+/** 유튜브에서 많이 본 연주곡 플리를 모아 센 것. topics의 videos는 가장 잘 퍼진 best개 가운데 그 주제가 제목에 든 수다. */
+export interface TrendReport {
+  at: number;
+  count: number;
+  best: number;
+  minutes: number;
+  topics: { key: string; label: string; group: TopicGroup; videos: number }[];
+  tags: { tag: string; videos: number }[];
+  rising: TrendVideo[];
 }
 
 export interface Project {
@@ -110,6 +136,13 @@ export interface Project {
   chat?: Turn[];
   /** 유튜브에 올릴 제목. 보는 사람의 언어에 맞춰 하나가 보인다. */
   titles?: { ko: string; en: string };
+  /** 바라는 썸네일 분위기(한국어)와 그것으로 지은 그림 장면(영어). */
+  look?: string;
+  art?: string;
+  /** 표지에 쓴 강아지 장면. 다른 플리는 이 장면을 피한다. */
+  scene?: string;
+  /** 쇼츠 세 개의 그림에 크게 쓰고 제목으로도 쓰는 짧은 문구. */
+  hooks?: string[];
   /** 유튜브에 올린 영상의 번호. 여기에 있으면 다시 올리지 않는다. */
   uploads?: Partial<Record<UploadKey, string>>;
   /** 켜 두면 목표 길이의 2배가 모일 때까지 무료 엔진으로 곡을 채운다. */
@@ -185,6 +218,7 @@ export interface ProjectSummary {
   title: string;
   theme: string;
   cover: string | null;
+  scene?: string;
   targetMinutes: number;
   seconds: number;
   count: number;

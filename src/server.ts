@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './store.ts';
 import * as realMedia from './media.ts';
 import { generators as realGenerators, type Engine, type Generator } from './generators.ts';
-import { askClaude, toDirection, toPitch } from './ideas.ts';
-import { trends } from './trends.ts';
+import { askClaude, toDirection, toPitch, translate, toHooks } from './ideas.ts';
+import { popularLines, trends } from './trends.ts';
 import { channelNow, forgetChannel } from './channel.ts';
 import * as realYoutube from './youtube.ts';
 import { engineOn, startEngine, stopEngine } from './engine.ts';
@@ -35,6 +35,7 @@ import {
   type Track,
   type TrackPrompt,
   type TrackStatus,
+  type TrendReport,
   type UploadItem,
   type UploadKey,
 } from './domain/types.ts';
@@ -108,6 +109,7 @@ function uploadList(v: unknown, p: Project): UploadItem[] {
     if (!UPLOADS.includes(what)) throw bad('모르는 영상이에요.');
     if (p.uploads?.[what]) throw new HttpError(409, '이미 올린 영상이에요.');
     if (what !== 'long' && !p.rendered?.shorts.includes(`${what}.mp4`)) throw bad('그 쇼츠는 아직 없어요.');
+    if (/[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(String(x.en ?? ''))) throw bad('쇼츠 제목은 영어로 적어 주세요.');
     let at: string | undefined;
     try {
       at = x.at ? realYoutube.publishTime(String(x.at)) : undefined;
@@ -117,7 +119,7 @@ function uploadList(v: unknown, p: Project): UploadItem[] {
     return {
       what,
       at,
-      ...(what === 'long' ? {} : { ko: text(x.ko, 100, '한국어 제목', 1), en: text(x.en, 100, '영어 제목', 1) }),
+      ...(what === 'long' ? {} : { en: text(x.en, 100, '쇼츠 제목', 1) }),
     };
   });
   if (new Set(items.map((x) => x.what)).size !== items.length) throw bad('같은 영상이 두 번 있어요.');
@@ -218,7 +220,8 @@ export interface Deps {
   autoMs?: number;
   engineOn?(): Promise<boolean>;
   ask?(feeling: string, current?: Direction, context?: Context): Promise<Idea>;
-  trends?(): Promise<string[]>;
+  translate?: typeof translate;
+  trends?(): Promise<TrendReport>;
   channel?(): Promise<Channel>;
   youtube?: Pick<typeof realYoutube, 'upload' | 'setThumbnail' | 'connect'>;
   engine?: { start(): void; stop(): Promise<void> };
@@ -229,6 +232,7 @@ const realDeps: Deps = {
   generators: realGenerators,
   engineOn,
   ask: askClaude,
+  translate,
   trends,
   channel: channelNow,
   youtube: {
@@ -252,7 +256,16 @@ const realDeps: Deps = {
 };
 
 export function createApp(store: Store, deps: Deps = realDeps) {
-  const ask = async (feeling: string, current?: Direction, self?: string) => {
+  // 인기 영상을 못 모아도 기획은 계속한다.
+  const popular = async () => {
+    try {
+      return deps.trends ? popularLines(await deps.trends()) : [];
+    } catch (e) {
+      console.error(`인기 영상을 모으지 못했다: ${(e as Error).message}`);
+      return [];
+    }
+  };
+  const ask = async (feeling: string, current?: Direction, self?: string, look?: string) => {
     if (!deps.ask) throw bad('제목 추천을 쓸 수 없어요');
     const recent = [...store.projects.values()]
       .filter((p) => p.id !== self)
@@ -265,7 +278,12 @@ export function createApp(store: Store, deps: Deps = realDeps) {
         bpm: p.direction?.bpm,
       }));
     try {
-      return await deps.ask(feeling, current, { popular: (await deps.trends?.()) ?? [], recent });
+      return await deps.ask(feeling, current, {
+        popular: await popular(),
+        recent,
+        covers: [...store.projects.values()].flatMap((p) => (p.id !== self && p.art ? [p.art] : [])).slice(-12),
+        ...(look && { look }),
+      });
     } catch (e) {
       throw new HttpError(502, (e as Error).message);
     }
@@ -307,6 +325,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     theme: p.theme,
     targetMinutes: p.targetMinutes,
     cover: p.cover,
+    scene: p.scene,
     seconds: total(p),
     rendered: p.rendered !== null,
     ready: publishChecks(p, others(p)).every((c) => c.ok || !c.blocking),
@@ -525,6 +544,12 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     if (route === 'GET jobs')
       return { jobs: showJobs(), engineOn: (await deps.engineOn?.()) ?? null } satisfies JobsReply;
     if (route === 'GET youtube') return youtube();
+    if (route === 'GET trends') {
+      if (!deps.trends) throw bad('유튜브를 연결할 수 없어요.');
+      return deps.trends().catch((e) => {
+        throw new HttpError(502, (e as Error).message);
+      });
+    }
     if (route === 'POST youtube/:id' && id === 'login') {
       if (!deps.youtube) throw bad('유튜브를 연결할 수 없어요.');
       return {
@@ -548,7 +573,10 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       await deps.engine.stop();
       return { ok: true };
     }
-    if (route === 'POST ideas') return ask(text((await readJson(req)).feeling, 300, '느낌', 2));
+    if (route === 'POST ideas') {
+      const b = await readJson(req);
+      return ask(text(b.feeling, 300, '느낌', 2), undefined, undefined, text(b.look ?? '', 200, '썸네일 분위기'));
+    }
     if (route === 'DELETE jobs/:id') {
       const j = jobs.find((x) => x.id === id);
       if (!j || !['queued', 'running'].includes(j.state)) throw new HttpError(404, '멈출 작업이 없다');
@@ -617,6 +645,11 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       };
       const pitch = own && toPitch(b.pitch);
       if (pitch) p.titles = pitchTitles(p.title, pitch);
+      if (own) {
+        p.hooks = toHooks(b.hooks);
+        p.look = text(b.look ?? '', 200, '썸네일 분위기');
+        p.art = text(b.art ?? '', 700, '그림 장면');
+      }
       p.prompts = plan(p, 2 * tracksNeeded(minutes, ASSUMED_TRACK_SECONDS, CROSSFADE), 0);
       await store.saveProject(p);
       return view(p);
@@ -711,16 +744,19 @@ export function createApp(store: Store, deps: Deps = realDeps) {
     if (route === 'POST projects/:id/titles') {
       // 소리 방향은 그대로 두고 제목 문구만 새로 받는다.
       if (!p.direction) throw bad('느낌을 적어 만든 플리만 추천받을 수 있어요');
-      const { pitch } = await ask(
+      const { pitch, hooks, art } = await ask(
         `소리는 그대로 두고 유튜브 제목 문구(pitch)만 새로 지어 줘. 플리 이름: ${p.title} 지금 문구: ${videoTitles(p).ko}`.slice(
           0,
           300,
         ),
         p.direction,
         p.id,
+        p.look,
       );
       if (!pitch) throw new HttpError(502, '제목을 받지 못했어요. 다시 눌러 주세요.');
       p.titles = pitchTitles(p.title, pitch);
+      if (hooks?.length) p.hooks = hooks;
+      if (art) p.art = art;
       await store.saveProject(p);
       return view(p);
     }
@@ -757,12 +793,15 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       return view(p);
     }
     if (route === 'POST projects/:id/cover') {
+      const scene = url.searchParams.get('scene') ?? undefined;
+      if (scene && !/^[a-z]{1,20}$/.test(scene)) throw bad('모르는 장면이에요.');
       const body = await readBody(req, 30 << 20),
         ext = imageExt(body);
       if (!ext) throw bad('png, jpg, webp 이미지만 넣을 수 있다');
       const file = `cover${ext}`;
       await writeFile(join(store.dir(p.id), file), body);
       p.cover = file;
+      p.scene = scene; // 직접 넣은 그림이면 비운다
       p.rendered = null;
       await store.saveProject(p);
       return view(p);
@@ -793,16 +832,18 @@ export function createApp(store: Store, deps: Deps = realDeps) {
         body = await readBody(req, 20 << 20);
       if (![1, 2, 3].includes(n)) throw bad('쇼츠는 세 개까지다');
       if (imageExt(body) !== '.jpg') throw bad('JPG 그림만 넣을 수 있다');
-      await writeFile(join(store.dir(p.id), `short-art-${n}.jpg`), body);
+      const kind = url.searchParams.has('feed') ? 'feed' : 'short';
+      await writeFile(join(store.dir(p.id), `${kind}-art-${n}.jpg`), body);
       return { ok: true };
     }
     if (route === 'POST projects/:id/shorts') {
       const cover = p.cover,
         done = p.rendered;
       if (!cover || !done) throw bad('긴 영상을 먼저 만든다');
+      const only = url.searchParams.has('feed') ? 'feed' : undefined;
       return {
         job: start(p, 'render', '쇼츠 만들기', async (j) => {
-          done.shorts = await deps.media.renderShorts(
+          const made = await deps.media.renderShorts(
             store.dir(p.id),
             cover,
             structuredClone(accepted(p)),
@@ -810,7 +851,11 @@ export function createApp(store: Store, deps: Deps = realDeps) {
               j.pct = pct;
               j.step = step;
             },
+            only,
           );
+          if (!only) done.shorts = made.shorts;
+          done.feeds = made.feeds;
+          done.at = new Date().toISOString(); // 화면이 예전 영상을 계속 보여 주지 않게 한다
           await store.saveProject(p);
         }),
       };
@@ -825,13 +870,17 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       const items = uploadList((await readJson(req)).items, p),
         withLong = items[0].what === 'long';
       busy(); // 요청을 읽는 사이 다른 창에서 먼저 눌렀을 수 있다
-      const send = ({ what, at, ko = '', en = '' }: UploadItem) => {
+      const send = ({ what, at, en = '' }: UploadItem) => {
         const n = UPLOADS.indexOf(what);
         return start(p, 'upload', n ? `쇼츠 ${n}` : '긴 영상', async (j) => {
           if (withLong && n && !p.uploads?.long) throw new Error('긴 영상이 올라가지 않아서 쇼츠도 멈췄어요.');
+          // 번역을 못 받아도 영어로는 올린다.
+          const words = await deps
+            .translate?.(n ? { title: en, line: '' } : { title: videoTitles(p).en, line: p.line })
+            .catch((e: Error) => console.error(`다른 언어 제목을 받지 못했다: ${e.message}`));
           const id = await yt.upload(
             join(store.dir(p.id), n ? `${what}.mp4` : done.playlist),
-            n ? realYoutube.shortBody(p, n, { ko, en }, at) : realYoutube.videoBody(p, at),
+            n ? realYoutube.shortBody(p, n, en, at, words || {}) : realYoutube.videoBody(p, at, words || {}),
             (pct) => {
               j.pct = pct;
             },
@@ -875,7 +924,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
         throw new HttpError(403, '스튜디오 화면에서만 바꿀 수 있다');
       const url = new URL(req.url ?? '/', `http://${host}`);
       const file =
-        /^\/files\/([0-9a-f-]{36})\/((?:track-[0-9a-f-]{36}|cover|playlist|short-\d|short-art-\d)\.[a-z0-9]{3,4})$/.exec(
+        /^\/files\/([0-9a-f-]{36})\/((?:track-[0-9a-f-]{36}|cover|playlist|(?:short|feed)-(?:art-)?\d)\.[a-z0-9]{3,4})$/.exec(
           url.pathname,
         );
       const exported = /^\/files\/([0-9a-f-]{36})\/(description\.txt|rights\.csv)$/.exec(url.pathname);

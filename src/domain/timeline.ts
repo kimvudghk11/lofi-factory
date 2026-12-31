@@ -1,3 +1,5 @@
+import { PHRASES, type Lang } from './languages.ts';
+import { hashtags } from './title.ts';
 import type { Project, Track } from './types.ts';
 
 export const CROSSFADE = 4;
@@ -23,18 +25,14 @@ export function formatTimestamp(sec: number): string {
 
 export const AI = new Set(['suno-paid', 'suno-free', 'stable-audio', 'ace-step']);
 
-const REQUEST =
-  'Got a genre or mood in mind? Leave it in the comments and it could be the next playlist.\nInstagram: https://www.instagram.com/woofgroove.official';
-
 /** 0:00부터 시작하는 목록은 유튜브 챕터가 된다. AI 곡이 하나라도 있으면 고지가 반드시 들어간다. */
-export function buildDescription(p: Project): string {
+export function buildDescription(p: Project, lang: Lang | 'en' = 'en', line = p.line): string {
   const tracks = accepted(p);
   const { starts } = computeTimeline(tracks.map((t) => t.duration));
-  const out = [p.line, '', ...tracks.map((t, i) => `${formatTimestamp(starts[i])} ${t.name}`), ''];
-  out.push(REQUEST, '');
-  if (tracks.some((t) => AI.has(t.source)))
-    out.push('This playlist includes music made with generative AI, selected and arranged by the channel.', '');
-  out.push('#lofi #lofijazz #jazz #studymusic');
+  const out = [line, '', ...tracks.map((t, i) => `${formatTimestamp(starts[i])} ${t.name}`), ''];
+  out.push(PHRASES[lang].ask, 'Instagram: https://www.instagram.com/woofgroove.official', '');
+  if (tracks.some((t) => AI.has(t.source))) out.push(PHRASES[lang].ai, '');
+  out.push(hashtags(p));
   return out.join('\n').slice(0, 5000);
 }
 

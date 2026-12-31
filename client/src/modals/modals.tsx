@@ -5,9 +5,9 @@ import { Btn } from '../components/Button.tsx';
 import { Field } from '../components/Field.tsx';
 import { ModalActions } from '../components/Modal.tsx';
 import { api, messageOf } from '../lib/api.ts';
-import { shortFiles } from '../lib/cover.ts';
+import { hooksOf, shortFiles } from '../lib/cover.ts';
 import { about, mins } from '../lib/format.ts';
-import { isLive, withStatus } from '../lib/playlists.ts';
+import { isLive, moodOf, withStatus } from '../lib/playlists.ts';
 import { generate, poll, refresh, renewCovers, studio } from '../state/studio.ts';
 import { closeModal, openModal, toast } from '../state/ui.ts';
 
@@ -150,15 +150,21 @@ function MakeMore({ project, count }: { project: ProjectView; count: number }) {
 export const openMakeMore = (project: ProjectView, count = 6) =>
   openModal('곡 더 만들기', <MakeMore project={project} count={Math.min(60, count)} />);
 
-/** 쇼츠마다 다른 그림을 새로 그려 보낸다. */
-export async function sendShortArt(p: ProjectView) {
+/** 쇼츠마다 다른 그림을 새로 그려 보낸다. 인스타 피드용도 함께 보내고, feedOnly면 피드용만 보낸다. */
+export async function sendShortArt(p: ProjectView, fresh = false, feedOnly = false) {
   const files = await shortFiles(
     p.title,
     withStatus(p, 'accepted')
       .slice(0, 3)
       .map((t) => t.name),
+    moodOf(p),
+    p.hooks ?? hooksOf(p.title),
+    fresh,
   );
-  for (const [i, file] of files.entries()) await api('POST', `projects/${p.id}/shortart?n=${i + 1}`, file);
+  for (const [i, { short, feed }] of files.entries()) {
+    if (!feedOnly) await api('POST', `projects/${p.id}/shortart?n=${i + 1}`, short);
+    await api('POST', `projects/${p.id}/shortart?n=${i + 1}&feed=1`, feed);
+  }
   renewCovers();
 }
 export function openRender(p: ProjectView) {

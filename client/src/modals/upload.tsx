@@ -4,6 +4,7 @@ import { Btn } from '../components/Button.tsx';
 import { Field } from '../components/Field.tsx';
 import { ModalActions } from '../components/Modal.tsx';
 import { api } from '../lib/api.ts';
+import { hooksOf } from '../lib/cover.ts';
 import { videoOf, withStatus } from '../lib/playlists.ts';
 import { fromInput, longSlot, shortSlots, toInput } from '../lib/schedule.ts';
 import { poll, studio } from '../state/studio.ts';
@@ -38,7 +39,6 @@ interface Row {
   what: UploadKey;
   on: boolean;
   at: string;
-  ko: string;
   en: string;
 }
 function UploadForm({ project: p, videos, left }: { project: ProjectView; videos: Video[]; left: UploadKey[] }) {
@@ -46,16 +46,18 @@ function UploadForm({ project: p, videos, left }: { project: ProjectView; videos
     const live = videos.find((v) => v.id === p.uploads?.long) ?? videoOf(studio.get().channel, p),
       first = left.includes('long') ? longSlot(videos) : new Date(live?.publishAt ?? live?.publishedAt ?? Date.now()),
       slots = shortSlots(videos, left.length, first),
-      songs = withStatus(p, 'accepted');
+      songs = withStatus(p, 'accepted'),
+      hooks = hooksOf(p.title);
     return left.map((what) => {
-      if (what === 'long') return { what, on: true, at: toInput(first), ...p.titles };
-      const song = songs[Number(what.slice(-1)) - 1]?.name ?? p.title;
+      if (what === 'long') return { what, on: true, at: toInput(first), en: p.titles.en };
+      // 쇼츠 그림에 적힌 첫 문구가 제목으로도 제일 잘 맞는다. 없으면 곡 이름을 쓴다.
+      const n = Number(what.slice(-1)) - 1,
+        words = hooks[n] ?? p.hooks?.[n] ?? songs[n]?.name ?? p.title;
       return {
         what,
         on: true,
         at: toInput(slots.shift()!),
-        ko: `${song} 🐶🎧 #로파이 #플레이리스트`,
-        en: `${song} 🐶🎧 #lofi #jazzhop`,
+        en: `${words} 🐶🎧 #lofi #jazzhop`,
       };
     });
   });
@@ -64,10 +66,10 @@ function UploadForm({ project: p, videos, left }: { project: ProjectView; videos
   const chosen = rows.filter((r) => r.on);
   const send = async () => {
     if (!chosen.length) throw new Error('올릴 영상을 골라 주세요');
-    const items: UploadItem[] = chosen.map(({ what, at, ko, en }) => ({
+    const items: UploadItem[] = chosen.map(({ what, at, en }) => ({
       what,
       at: fromInput(at),
-      ...(what === 'long' ? {} : { ko, en }),
+      ...(what === 'long' ? {} : { en }),
     }));
     await api('POST', `projects/${p.id}/upload`, { items });
     closeModal();
@@ -94,16 +96,11 @@ function UploadForm({ project: p, videos, left }: { project: ProjectView; videos
             </div>
             {r.on &&
               (r.what === 'long' ? (
-                <p>{r.ko}</p>
+                <p>{r.en}</p>
               ) : (
-                <>
-                  <Field label="한국어 제목">
-                    <input value={r.ko} maxLength={100} onChange={(e) => edit(r.what, { ko: e.target.value })} />
-                  </Field>
-                  <Field label="영어 제목">
-                    <input value={r.en} maxLength={100} onChange={(e) => edit(r.what, { en: e.target.value })} />
-                  </Field>
-                </>
+                <Field label="제목(영어)">
+                  <input value={r.en} maxLength={100} onChange={(e) => edit(r.what, { en: e.target.value })} />
+                </Field>
               ))}
           </section>
         ))}

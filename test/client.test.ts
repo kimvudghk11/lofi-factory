@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { drawDesigns, drawShorts } from '../client/src/lib/cover.ts';
 import { ago, clock, mins } from '../client/src/lib/format.ts';
 import {
   focusOf,
@@ -148,4 +149,39 @@ test('여러 개를 올려도 진행 상황은 한 줄로 보여 준다', () => 
     job({ kind: 'upload', state: 'running', step: '긴 영상', pct: 31.9, local: false }),
   ];
   assert.deepEqual(workLines(jobs, 'a', true), [{ text: '긴 영상 올리는 중 31%', pct: 31.9 }]);
+});
+
+test('표지는 제목과 분위기에 맞는 장면을 쓴다. 우산은 비 오는 플리에만 나온다', () => {
+  const first = (title: string, mood: string) =>
+    new Set(Array.from({ length: 200 }, () => drawDesigns(1, title, mood)[0].scene));
+  const sunny = first('window seat sun.', 'a sunny window seat, studying in a cafe or strolling through the park');
+  assert.ok(sunny.has('counter') && sunny.has('stroll'));
+  for (const wrong of ['rain', 'run', 'suitcase']) assert.ok(!sunny.has(wrong), wrong);
+  assert.ok(first('wet streets.', 'a rainy evening').has('rain'));
+  const all = Array.from({ length: 50 }, () => drawDesigns(6, 'window seat sun.', 'sunny')).flat();
+  assert.ok(all.every((d) => d.scene !== 'rain'));
+});
+test('다른 플리 표지에 쓴 장면은 다시 고르지 않는다', () => {
+  for (let i = 0; i < 100; i++) {
+    const [d] = drawDesigns(1, 'corner seat.', 'a sunny cafe for study', ['counter', 'stroll', 'sit']);
+    assert.ok(!['counter', 'stroll', 'sit'].includes(d.scene));
+  }
+  // 장면을 다 썼어도 표지는 나온다
+  const every = drawDesigns(50, 'x.', '').map((d) => d.scene);
+  assert.equal(drawDesigns(1, 'x.', '', every).length, 1);
+});
+test('강아지가 선글라스를 썼다고 여름 플리로 보지 않는다', () => {
+  const winter = 'winter morning, airport bound. a dog in sunglasses at sunrise';
+  const scenes = new Set(Array.from({ length: 200 }, () => drawDesigns(1, 'first trip.', winter)[0].scene));
+  assert.ok(!scenes.has('tide'));
+  assert.ok(scenes.has('suitcase'));
+});
+test('쇼츠 세 개는 장면, 색, 구도, 배경이 서로 다르다', () => {
+  for (let i = 0; i < 100; i++) {
+    const shorts = drawShorts(3, 'first trip together.', 'packing a bag for a trip');
+    for (const key of ['scene', 'bg', 'layout', 'backdrop'] as const)
+      assert.equal(new Set(shorts.map((d) => d[key])).size, 3, key);
+  }
+  assert.ok(drawShorts(3, 'last bus home.', '').every((d) => d.full)); // 그 플리에 맞춰 그린 그림이 먼저다
+  assert.ok(drawShorts(3, 'last bus home.', '', true).every((d) => !d.full)); // 새로 넣기를 누르면 다른 그림을 쓴다
 });

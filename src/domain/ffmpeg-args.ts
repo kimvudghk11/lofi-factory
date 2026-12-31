@@ -113,7 +113,7 @@ export const shortFrameArgs = (cover: string, out: string) => [
 ];
 
 /** 그림은 움직이지 않는다. 박자에 맞춰 움직여 봤더니 화면이 튀어 보기 불편했다. */
-export const shortArgs = (frame: string, audio: string, start: number, clip: number, out: string) => [
+export const shortArgs = (frame: string, audio: string, start: number, clip: number, out: string, height = 1920) => [
   '-y',
   '-hide_banner',
   '-loop',
@@ -129,7 +129,7 @@ export const shortArgs = (frame: string, audio: string, start: number, clip: num
   '-i',
   audio,
   '-vf',
-  'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p',
+  `scale=1080:${height}:force_original_aspect_ratio=increase,crop=1080:${height},setsar=1,format=yuv420p`,
   '-af',
   `afade=t=in:d=0.05,afade=t=out:st=${clip - 2}:d=2`,
   '-map',

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { External } from '../components/Button.tsx';
 import { Field } from '../components/Field.tsx';
+import { Trends } from '../components/Trends.tsx';
 
 function Goal() {
   const [won, setWon] = useState('3000000'),
@@ -42,6 +43,9 @@ const Tips = ({ title, items }: { title: string; items: ReactNode[] }) => (
 export const GuidePage = () => (
   <div className="guide">
     <h1>채널 키우기</h1>
+    <h2>요즘 뜨는 플리</h2>
+    <Trends />
+    <h2>수익화와 운영</h2>
     <p className="lead">2026년 12월 29일에 확인한 내용이에요. 정책은 바뀌니 신청 전에 원문을 다시 봐 주세요.</p>
     <div className="goals">
       <section>

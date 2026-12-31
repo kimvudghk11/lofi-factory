@@ -20,6 +20,8 @@ const RAW = {
   leads: ['nylon guitar', 'soft vocals'],
   feels: ['breezy', 'sunny', 'calm'],
   names: ['Slow Tide', 'Salt Air'],
+  hooks: ['nap first.', 'the sea can wait.', 'one more wave.'],
+  art: 'three dogs asleep in a rowing boat at noon',
 };
 let engine = true,
   failAsk = false,
@@ -75,8 +77,18 @@ const PNG = Buffer.from('89504e470d0a1a0a00', 'hex');
 let holdRender: Promise<void> | undefined,
   holdUpload: Promise<void> | undefined,
   failUpload = false,
-  failThumb = false;
+  failThumb = false,
+  failWords = false;
 const sent: { file: string; body: any }[] = [];
+const trendsReply = {
+  at: 1,
+  count: 9,
+  best: 9,
+  minutes: 60,
+  topics: [{ key: 'winter', label: '겨울', group: '계절' as const, videos: 3 }],
+  tags: [],
+  rising: [{ id: 'x', title: 'groovy cafe jazz', name: 'ch', subscribers: 10, perDay: 900 }],
+};
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'lofi-test-'));
   server = createApp(await new Store(root).load(), {
@@ -86,10 +98,13 @@ before(async () => {
         lufs: -16,
         rms: Array.from({ length: 180 }, (_, i) => (badSound ? -18 : -18 + (i % 5))),
       }),
-      renderShorts: async () => ['short-1.mp4'],
+      renderShorts: async (_dir, _cover, _tracks, _progress, only) => ({
+        shorts: only === 'feed' ? [] : ['short-1.mp4'],
+        feeds: ['feed-1.mp4'],
+      }),
       render: async () => {
         await holdRender;
-        return { playlist: 'playlist.mp4', shorts: ['short-1.mp4'], seconds: 1 };
+        return { playlist: 'playlist.mp4', shorts: ['short-1.mp4'], feeds: ['feed-1.mp4'], seconds: 1 };
       },
     },
     generators: { 'ace-step': gen, 'stable-audio': gen },
@@ -120,7 +135,14 @@ before(async () => {
         if (failThumb) throw new Error('너무 커요');
       },
     },
-    trends: async () => ['groovy cafe jazz (900 views/day)'],
+    translate: async ({ title, line }) => {
+      if (failWords) throw new Error('한도 초과');
+      return { ja: { title: `ja ${title}`, line: line && `ja ${line}` } };
+    },
+    trends: async () => {
+      if (failAsk) throw new Error('유튜브 한도');
+      return trendsReply;
+    },
     ask: async (feeling, current, context) => {
       if (failAsk) throw new Error('한도 초과');
       asked = { feeling, current, context };
@@ -197,6 +219,11 @@ test('곡 만들기 → 채택 → 영상, 채택을 바꾸면 영상이 무효�
   await settle();
   v = (await call('GET', `/api/projects/${p.id}`)).json;
   assert.ok(v.rendered);
+  // 이미 올린 쇼츠는 그대로 두고 피드용만 만들 수 있다.
+  assert.equal((await call('POST', `/api/projects/${p.id}/shorts?feed=1`)).status, 200);
+  await settle();
+  v = (await call('GET', `/api/projects/${p.id}`)).json;
+  assert.deepEqual([v.rendered.shorts, v.rendered.feeds], [['short-1.mp4'], ['feed-1.mp4']]);
   v = (await call('PATCH', `/api/projects/${p.id}/tracks/${v.tracks[0].id}`, { status: 'rejected' })).json;
   assert.equal(v.rendered, null);
 });
@@ -325,7 +352,8 @@ test('검사에 걸리는 곡만 세 번 나오면 자동 작업을 멈춘다', 
   }
 });
 test('한국어 느낌으로 제목과 소리 방향을 받아 그 플리만의 곡 주문을 만든다', async () => {
-  const idea = (await call('POST', '/api/ideas', { feeling: '여름 바닷가에서 낮잠' })).json;
+  const idea = (await call('POST', '/api/ideas', { feeling: '여름 바닷가에서 낮잠', look: '햇빛 쨍한 만화' })).json;
+  assert.equal(asked.context.look, '햇빛 쨍한 만화');
   assert.deepEqual(idea.titles, RAW.titles);
   assert.equal(idea.direction.base, 'bossa jazzhop, round bass'); // 싫어하는 지지직 소리는 뺀다
   assert.deepEqual(idea.direction.leads, ['nylon guitar']);
@@ -336,9 +364,21 @@ test('한국어 느낌으로 제목과 소리 방향을 받아 그 플리만의 
       feeling: '여름 바닷가에서 낮잠',
       understood: idea.understood,
       direction: idea.direction,
+      hooks: idea.hooks,
+      look: '햇빛 쨍한 만화',
+      art: idea.art,
       targetMinutes: 60,
     })
   ).json;
+  assert.deepEqual(p.hooks, RAW.hooks); // 쇼츠 그림과 제목에 쓰는 문구
+  assert.deepEqual([p.look, p.art], ['햇빛 쨍한 만화', RAW.art]);
+  // 표지에 쓴 장면을 적어 두고, 다음 플리는 그 그림을 피하게 한다
+  const painted = (await call('POST', `/api/projects/${p.id}/cover?scene=tide`, PNG)).json;
+  assert.equal(painted.scene, 'tide');
+  assert.equal((await call('POST', `/api/projects/${p.id}/cover`, PNG)).json.scene, undefined);
+  assert.equal((await call('POST', `/api/projects/${p.id}/cover?scene=../x`, PNG)).status, 400);
+  await call('POST', '/api/ideas', { feeling: '겨울 산책' });
+  assert.ok(asked.context.covers.includes(RAW.art));
   assert.match(p.prompts[0].prompt, /^bossa jazzhop, round bass, nylon guitar, breezy,/);
   assert.deepEqual([p.prompts[0].name, p.prompts[1].name, p.prompts[2].name], ['Slow Tide', 'Salt Air', 'Slow Tide 2']);
   assert.ok(p.prompts.every((x: any) => x.bpm >= 90 && x.bpm <= 100));
@@ -387,6 +427,9 @@ test('쇼츠 그림은 JPG 세 장까지만 받고, 긴 영상이 있어야 쇼�
   assert.equal((await call('POST', `${at}/shortart?n=4`, jpg)).status, 400);
   assert.equal((await call('POST', `${at}/shortart?n=2`, PNG)).status, 400);
   assert.equal((await call('POST', `${at}/shorts`)).status, 400);
+  // 인스타 피드용 그림은 따로 받아 따로 내준다.
+  assert.equal((await call('POST', `${at}/shortart?n=1&feed=1`, jpg)).status, 200);
+  assert.equal((await fetch(`${base}/files/${p.id}/feed-art-1.jpg`)).status, 200);
 });
 test('보관하면 기다리던 곡은 취소하고 만든 곡은 남긴다', async () => {
   const p = (await call('POST', '/api/projects', { title: 'a', feeling: '바다', direction: RAW, targetMinutes: 60 }))
@@ -415,7 +458,10 @@ test('새 플리를 기획할 때 인기 영상과 최근에 만든 소리를 �
   const p = (await call('POST', '/api/projects', { title: 'sea.', feeling: '바다', direction: RAW, targetMinutes: 60 }))
     .json;
   await call('POST', '/api/ideas', { feeling: '비 오는 밤' });
-  assert.deepEqual(asked.context.popular, ['groovy cafe jazz (900 views/day)']);
+  assert.deepEqual(asked.context.popular, [
+    'groovy cafe jazz (900 views/day)',
+    'theme winter: in 3 of the 9 best spreading titles',
+  ]);
   assert.equal(asked.context.recent[0].title, 'sea.');
   assert.ok(asked.context.recent[0].sound && asked.context.recent[0].leads.length);
   await call('POST', `/api/projects/${p.id}/refine`, { text: '더 느리게' });
@@ -532,7 +578,7 @@ const readyProject = async () => {
   return p.id as string;
 };
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
-const short = { what: 'short-1', ko: '쇼츠', en: 'short' };
+const short = { what: 'short-1', en: 'short' };
 
 test('긴 영상을 먼저 올리고 쇼츠에 그 주소를 적으며, 두 번 올리지 않는다', async () => {
   const id = await readyProject(),
@@ -540,7 +586,7 @@ test('긴 영상을 먼저 올리고 쇼츠에 그 주소를 적으며, 두 번 
   for (const items of [
     [],
     [{ what: 'short-9' }],
-    [{ what: 'short-2', ko: 'a', en: 'a' }],
+    [{ what: 'short-2', en: 'a' }],
     [{ what: 'short-1' }],
     [{ what: 'long', at: '내일' }],
     [{ what: 'long' }, { what: 'long' }],
@@ -594,6 +640,28 @@ test('긴 영상을 못 올리면 쇼츠도 멈추고, 표지만 실패하면 �
   assert.equal((await up([{ what: 'long' }])).status, 409);
   assert.equal(sent.length, 1);
 });
+test('올릴 때 다른 언어 제목을 함께 넣고, 번역을 못 받아도 업로드는 한다', async () => {
+  const id = await readyProject(),
+    up = (items: unknown) => call('POST', `/api/projects/${id}/upload`, { items });
+  sent.length = 0;
+  await up([{ what: 'long' }]);
+  assert.equal((await settle()).state, 'done');
+  assert.equal(sent[0].body.localizations.ja?.title, `ja ${sent[0].body.snippet.title}`);
+  failWords = true;
+  await up([short]);
+  assert.equal((await settle()).state, 'done');
+  failWords = false;
+  assert.deepEqual(Object.keys(sent[1].body.localizations), ['en']);
+});
 test('유튜브 로그인 주소를 준다', async () => {
   assert.equal((await call('POST', '/api/youtube/login')).json.url, 'https://accounts.google.com/x');
+});
+
+test('요즘 뜨는 것을 화면에 주고, 유튜브에 못 닿으면 이유를 말한다', async () => {
+  assert.deepEqual((await call('GET', '/api/trends')).json, trendsReply);
+  failAsk = true;
+  const r = await call('GET', '/api/trends');
+  failAsk = false;
+  assert.equal(r.status, 502);
+  assert.match(r.json.error, /한도/);
 });

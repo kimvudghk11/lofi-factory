@@ -9,7 +9,17 @@ export function publishChecks(p: Project, others: Project[]): Check[] {
   const unproven = tracks.filter((t) => t.source === 'licensed' && !t.note.trim());
   const usedElsewhere = new Set(others.filter((o) => o.id !== p.id).flatMap((o) => accepted(o).map((t) => t.sha256)));
   const reused = tracks.filter((t) => usedElsewhere.has(t.sha256));
+  const korean = [p.titles?.en ?? '', p.title, p.line, ...tracks.map((t) => t.name)].filter((s) =>
+    /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(s),
+  );
   return [
+    {
+      id: 'english',
+      blocking: true,
+      ok: !korean.length,
+      label: '유튜브에 올라갈 글이 모두 영어예요',
+      fix: `영어로 바꿔 주세요: ${korean.join(', ')}`,
+    },
     {
       id: 'length',
       blocking: true,

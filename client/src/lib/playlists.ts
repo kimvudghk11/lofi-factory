@@ -11,6 +11,11 @@ import type { Tab } from './route.ts';
 
 type Named = Pick<ProjectSummary, 'title'>;
 
+/** 그림을 고를 때 보는 말. 영어 제목과 한 줄 소개다. */
+export const moodOf = (p: Pick<ProjectView, 'titles' | 'line' | 'art'>) => `${p.titles.en} ${p.line} ${p.art ?? ''}`;
+/** 다른 플리의 표지에 이미 쓴 장면. */
+export const usedScenes = (all: ProjectSummary[], id: string) =>
+  all.flatMap((o) => (o.id !== id && o.scene ? [o.scene] : []));
 export const isLive = (job: Job) => job.state === 'queued' || job.state === 'running';
 export const jobsOf = (jobs: Job[], id: string) => jobs.filter((j) => j.projectId === id && isLive(j));
 export const rendering = (jobs: Job[], id: string) => jobsOf(jobs, id).find((j) => j.kind === 'render');

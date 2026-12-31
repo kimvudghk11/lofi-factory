@@ -69,22 +69,33 @@ export async function render(
   await run(dir, playlistArgs(cover, 'mix.m4a', total, 'playlist.mp4'), (s) =>
     progress(Math.min(90, 50 + (s / total) * 40), '긴 영상 만드는 중'),
   );
-  return { playlist: 'playlist.mp4', shorts: await renderShorts(dir, cover, tracks, progress), seconds: total };
+  return { playlist: 'playlist.mp4', ...(await renderShorts(dir, cover, tracks, progress)), seconds: total };
 }
 
-/** 쇼츠마다 따로 그린 세로 그림(short-art-1.jpg)을 쓴다. 없으면 표지를 세로 화면에 맞춘다. */
+/**
+ * 쇼츠마다 따로 그린 세로 그림(short-art-1.jpg)을 쓴다. 없으면 표지를 세로 화면에 맞춘다.
+ * 피드용 그림(feed-art-1.jpg)이 있으면 같은 구간으로 인스타 피드용 4:5 영상도 만든다.
+ */
 export async function renderShorts(
   dir: string,
   cover: string,
   tracks: Track[],
   progress: (pct: number, step: string) => void,
+  only?: 'feed',
 ) {
-  const shorts: string[] = [];
+  const shorts: string[] = [],
+    feeds: string[] = [];
   let plain = false;
   for (const [i, t] of tracks.slice(0, 3).entries()) {
     progress(90 + i * 3, '쇼츠 만드는 중');
     const clip = Math.min(30, Math.floor(t.duration));
     const start = pickHighlight(parseRmsLog((await run(dir, rmsArgs(t.file))).stdout), clip, 10);
+    const feed = `feed-art-${i + 1}.jpg`;
+    if (existsSync(join(dir, feed))) {
+      await run(dir, shortArgs(feed, t.file, start, clip, `feed-${i + 1}.mp4`, 1350));
+      feeds.push(`feed-${i + 1}.mp4`);
+    }
+    if (only) continue;
     const art = `short-art-${i + 1}.jpg`,
       own = existsSync(join(dir, art));
     if (!own && !plain) {
@@ -94,5 +105,5 @@ export async function renderShorts(
     await run(dir, shortArgs(own ? art : 'short-frame.png', t.file, start, clip, `short-${i + 1}.mp4`));
     shorts.push(`short-${i + 1}.mp4`);
   }
-  return shorts;
+  return { shorts, feeds };
 }

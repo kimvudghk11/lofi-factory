@@ -13,7 +13,14 @@ export interface Design {
   hook?: string;
   down?: number;
   center?: boolean;
+  layout?: Layout;
+  backdrop?: Backdrop;
 }
+/** 쇼츠 구도. stand는 가운데 글씨와 서 있는 강아지, close는 얼굴 가까이, strip은 기울인 띠 글씨. */
+const LAYOUTS = ['stand', 'close', 'strip'] as const;
+type Layout = (typeof LAYOUTS)[number];
+const BACKDROPS = ['sun', 'rays', 'dots', 'stripes', 'floor'] as const;
+type Backdrop = (typeof BACKDROPS)[number];
 interface FullScene {
   mood: string;
   ink: string;
@@ -38,6 +45,24 @@ const SCENES: Record<string, Shape> = {
   shiba: 'solo',
   terrier: 'solo',
 };
+/** 장면마다 어울리는 말. 플리 제목과 소개에 이 말이 있으면 그 장면을 먼저 쓴다. */
+const FITS: Record<string, RegExp> = {
+  counter: /caf[eé]|coffee|seat|study|work|book|to-do/i,
+  trio: /groov|party|funk|boom ?bap|weekend/i,
+  stroll: /walk|stroll|park|sunday|morning/i,
+  tide: /beach|\bsea\b|tide|summer|\bsunny\b|island|vacation/i,
+  scooter: /drive|\brid(?:e|ing)|road|scooter|city/i,
+  bench: /night|evening|quiet|bench|late/i,
+  run: /\brun|jog|miles|workout/i,
+  suitcase: /\btrip|travel|train|airport|platform|winter|snow|packing/i,
+  sit: /chill|slow|lazy|rest|home|easy/i,
+  rain: /\brain|umbrella|drizzl|puddle/i,
+};
+const ONLY = new Set(['rain', 'run']); // 분위기가 맞을 때만 쓴다
+const WARM = /\bsun(?:ny)?\b|summer|beach/i; // 목도리와 어두운 밤 색은 뺀다
+const NIGHTLY = new Set(['#21396f', '#6f63c9']);
+/** 한 마리만 있어 얼굴을 크게 잘라도 되는 장면. */
+const SINGLE = new Set(['counter', 'suitcase', 'sit', 'rain', 'basset', 'shiba', 'terrier']);
 const COLORS: [bg: string, ink: string][] = [
   ['#fcd451', '#d63a22'],
   ['#8ecbf3', '#c8321c'],
@@ -71,6 +96,18 @@ const FULL: Record<string, FullScene> = {
   cornet: { mood: 'last bus home.', ink: '#ffdf9e', hook: 'one last\nsong.', down: 150 },
   nightbus: { mood: 'last bus home.', ink: '#1b1438', hook: 'wake me\nat my stop.', center: true, down: 110 },
   bass: { mood: 'last bus home.', ink: '#3a2412', hook: 'small dog.\nbig bass.' },
+  frontrow: { mood: 'front row.', ink: '#fff1cf', wide: true, title: 'front\nrow.' },
+  popcorn: { mood: 'front row.', ink: '#c8321c', hook: 'best seat.\nno ticket.', down: 90 },
+  napglass: { mood: 'front row.', ink: '#1f3b2c', hook: 'just one\nmore tab.', down: 60 },
+  parade: { mood: 'front row.', ink: '#fff6e0', hook: "turn it up.\nit's sunny." },
+  wetpiano: { mood: 'after the rain.', ink: '#ffdf9e', wide: true, title: 'after\nthe rain.' },
+  raindrops: { mood: 'after the rain.', ink: '#ffdf9e', hook: 'it stopped.\nstay anyway.' },
+  puddle: { mood: 'after the rain.', ink: '#ffe15a', hook: 'puddle.\nworth it.', down: 40 },
+  laundry: { mood: 'after the rain.', ink: '#1f3b2c', hook: 'almost dry.' },
+  firstpage: { mood: 'new year, page one.', ink: '#fff1cf', wide: true, title: 'new year,\npage one.' },
+  crumple: { mood: 'new year, page one.', ink: '#1f3b2c', hook: 'page one.\nattempt nine.' },
+  inkblot: { mood: 'new year, page one.', ink: '#1f3a8f', hook: 'fresh ink.\nfresh start.' },
+  burrito: { mood: 'new year, page one.', ink: '#ffdf9e', hook: 'new plans.\nsame me.' },
 };
 const own = (title: string, wide: boolean): Design[] =>
   Object.entries(FULL)
@@ -141,22 +178,32 @@ async function paintFull(
   c.imageSmoothingQuality = 'high';
   const k = Math.max(W / img.width, H / img.height);
   const down = d.down ?? 0;
-  if (down) c.drawImage(img, 0, 0, img.width, 40, 0, 0, W, down + 2); // 얼굴이 글씨와 겹치는 그림은 내리고 위를 같은 색으로 잇는다
-  c.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2 + down, img.width * k, img.height * k);
   const tall = H > W,
-    left = d.center ? W / 2 : tall ? 80 : 90,
-    top = tall ? 130 : 56,
-    { px, lines } = fit(c, title, d.center ? 640 : tall ? 900 : 1060, d.center ? 390 : tall ? 340 : 320, 240);
+    feed = H === FEED,
+    // 피드용은 세로 그림의 위를 조금, 아래를 더 잘라 글씨 자리와 얼굴을 남긴다.
+    y = feed ? (H - img.height * k) * 0.42 + down : (H - img.height * k) / 2 + down;
+  if (y > 0) c.drawImage(img, 0, 0, img.width, 40, 0, 0, W, y + 2); // 얼굴이 글씨와 겹치는 그림은 내리고 위를 같은 색으로 잇는다
+  c.drawImage(img, (W - img.width * k) / 2, y, img.width * k, img.height * k);
+  const left = d.center ? W / 2 : tall ? 80 : 90,
+    top = feed ? 64 : tall ? 130 : 56,
+    { px, lines } = fit(
+      c,
+      title,
+      d.center ? 640 : tall ? 900 : 1060,
+      feed ? 210 : d.center ? 390 : tall ? 340 : 320,
+      feed ? 150 : 240,
+    );
   c.textAlign = d.center ? 'center' : 'left';
   c.font = font(px);
   c.fillStyle = d.ink;
   lines.forEach((l, i) => c.fillText(l, left, top + px * 0.8 + i * px * 0.98));
+  const tail = /[gjpqy]/.test(lines.at(-1) ?? '') ? px * 0.12 : 0; // 꼬리가 내려오는 글자와 아랫줄이 붙지 않게 띄운다
   c.font = font(tall ? 46 : 50);
   if (tall) song = song.replace(', from ', d.center ? '\n' : ', from ');
   song
     .split('\n')
     .forEach((s, i) =>
-      c.fillText(s, left + (d.center ? 0 : 4), top + lines.length * px * 0.98 + (tall ? 62 : 50) + i * 52),
+      c.fillText(s, left + (d.center ? 0 : 4), top + lines.length * px * 0.98 + tail + (tall ? 62 : 50) + i * 52),
     );
 }
 const any = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
@@ -164,25 +211,61 @@ const recent = () => load<string[]>('scenes', []);
 export const markUsed = ({ scene }: Design) =>
   save('scenes', [...recent().filter((x) => x !== scene), scene].slice(-6));
 
-/** 서로 다른 장면과 색으로 n개를 뽑는다. */
-export function drawDesigns(n: number, title = ''): Design[] {
-  const shuffle = <T>(a: T[]) =>
-      a
-        .map((x) => ({ x, at: Math.random() }))
-        .sort((p, q) => p.at - q.at)
-        .map(({ x }) => x),
-    old = recent();
-  const scenes = shuffle(Object.keys(SCENES)).sort((a, b) => Number(old.includes(a)) - Number(old.includes(b))),
-    colors = shuffle(COLORS);
-  const mine = own(title, true);
+const shuffle = <T>(a: readonly T[]) =>
+  a
+    .map((x) => ({ x, at: Math.random() }))
+    .sort((p, q) => p.at - q.at)
+    .map(({ x }) => x);
+/** 분위기에 맞는 장면을 먼저, 그 안에서는 최근에 안 쓴 장면을 먼저 둔다. 다른 플리 표지에 쓴 장면(used)은 맨 뒤로 보낸다. */
+function scenesFor(mood: string, used: string[] = []) {
+  const old = recent(),
+    fits = (s: string) => FITS[s]?.test(mood) ?? false,
+    rank = (s: string) => (fits(s) ? 2 : 0) - (old.includes(s) ? 1 : 0) - (used.includes(s) ? 10 : 0);
+  return shuffle(Object.keys(SCENES))
+    .filter((s) => (fits(s) || !ONLY.has(s)) && !(s === 'suitcase' && WARM.test(mood)))
+    .sort((a, b) => rank(b) - rank(a));
+}
+const colorsFor = (mood: string) => shuffle(COLORS).filter(([bg]) => !WARM.test(mood) || !NIGHTLY.has(bg));
+const clashes = (scene: string, bg: string) =>
+  DARK.has(bg) && ['terrier', 'trio', 'tide', 'scooter', 'bench'].includes(scene);
+/** 장면마다 겹치지 않는 색을 하나씩 준다. */
+function paint(scenes: string[], mood: string): Design[] {
+  const left = colorsFor(mood);
+  return scenes.map((scene) => {
+    if (!left.length) left.push(...colorsFor(mood));
+    const at = Math.max(
+        0,
+        left.findIndex(([bg]) => !clashes(scene, bg)),
+      ),
+      [[bg, ink]] = left.splice(at, 1);
+    return { scene, bg, ink, flip: Math.random() < 0.5 };
+  });
+}
+
+/** 서로 다른 장면과 색으로 n개를 뽑는다. mood는 영어 제목과 소개다. */
+export function drawDesigns(n: number, title = '', mood = '', used: string[] = []): Design[] {
+  const mine = own(title, true),
+    all = `${title} ${mood}`;
+  return [...mine, ...paint(scenesFor(all, used).slice(0, Math.max(0, n - mine.length)), all)];
+}
+/** 쇼츠 n개. 그 플리에 맞춰 그린 그림이 있으면 먼저 쓰고, 나머지는 구도와 배경까지 모두 다르게 한다. fresh면 전용 그림 말고 새로 뽑는다. */
+export function drawShorts(n: number, title = '', mood = '', fresh = false): Design[] {
+  const mine = fresh ? [] : own(title, false).slice(0, n),
+    all = `${title} ${mood}`,
+    pool = scenesFor(all),
+    layouts = shuffle(LAYOUTS),
+    backdrops = shuffle(BACKDROPS);
+  const scenes = Array.from({ length: n - mine.length }, (_, i) => {
+    const at = layouts[i % layouts.length] === 'close' ? pool.findIndex((s) => SINGLE.has(s)) : 0;
+    return pool.splice(at, 1)[0];
+  });
   return [
     ...mine,
-    ...scenes.slice(0, Math.max(0, n - mine.length)).map((scene, i) => {
-      let [bg, ink] = colors[i % colors.length];
-      if (DARK.has(bg) && ['terrier', 'trio', 'tide', 'scooter', 'bench'].includes(scene))
-        [bg, ink] = any(COLORS.filter((c) => !DARK.has(c[0])));
-      return { scene, bg, ink, flip: Math.random() < 0.5 };
-    }),
+    ...paint(scenes, all).map((d, i) => ({
+      ...d,
+      layout: layouts[i % layouts.length],
+      backdrop: backdrops[i % backdrops.length],
+    })),
   ];
 }
 const loadImage = (src: string) =>
@@ -255,58 +338,142 @@ export async function coverFile(design: Design, title: string) {
   return toJpeg(canvas);
 }
 
-/** 쇼츠용 세로 그림. 화면 아래와 오른쪽은 유튜브 버튼이 가리니 글자는 위에 둔다. */
-async function paintShort(canvas: HTMLCanvasElement, d: Design, title: string, song: string) {
-  if (d.full) return paintFull(canvas, d, d.hook ?? title, `${song}, from ${title}`, 1080, 1920);
-  const { scene, bg, ink, flip } = d;
+/** 단색 배경 위에 같은 색 계열의 무늬를 깐다. 글씨가 있는 위쪽은 옅게 둔다. */
+function paintBackdrop(c: CanvasRenderingContext2D, d: Design, H: number) {
+  c.fillStyle = d.bg;
+  c.fillRect(0, 0, 1080, H);
+  c.save();
+  c.translate(0, H - 1920); // 무늬는 바닥에 맞춘다
+  c.fillStyle = DARK.has(d.bg) ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.3)';
+  if (d.backdrop === 'sun') {
+    c.beginPath();
+    c.arc(540, 1240, 560, 0, Math.PI * 2);
+    c.fill();
+  } else if (d.backdrop === 'rays') {
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      c.beginPath();
+      c.moveTo(540, 1250);
+      c.lineTo(540 + 2200 * Math.cos(a), 1250 + 2200 * Math.sin(a));
+      c.lineTo(540 + 2200 * Math.cos(a + 0.26), 1250 + 2200 * Math.sin(a + 0.26));
+      c.fill();
+    }
+  } else if (d.backdrop === 'dots') {
+    for (let y = 760; y < 1960; y += 60)
+      for (let x = (y / 60) % 2 ? 0 : 30; x <= 1080; x += 60) {
+        c.beginPath();
+        c.arc(x, y, ((y - 700) / 1220) * 26, 0, Math.PI * 2);
+        c.fill();
+      }
+  } else if (d.backdrop === 'stripes') {
+    for (let x = -1920; x < 1080; x += 240) {
+      c.beginPath();
+      c.moveTo(x, 1920);
+      c.lineTo(x + 1920, 0);
+      c.lineTo(x + 2040, 0);
+      c.lineTo(x + 120, 1920);
+      c.fill();
+    }
+  } else if (d.backdrop === 'floor') {
+    for (let y = 0; y < 5; y++) for (let x = y % 2; x < 9; x += 2) c.fillRect(x * 120, 1380 + y * 120, 120, 120);
+  }
+  c.restore();
+}
+/** 인스타 피드에 맞는 4:5 높이. */
+export const FEED = 1350;
+/** 쇼츠용 세로 그림. 화면 아래와 오른쪽은 유튜브 버튼이 가리니 글자는 위에 둔다. 높이를 FEED로 주면 인스타 피드용이다. */
+export async function paintShort(
+  canvas: HTMLCanvasElement,
+  d: Design,
+  title: string,
+  song: string,
+  hook?: string,
+  H = 1920,
+) {
+  const small = `${song}, from ${title}`;
+  if (d.full) return paintFull(canvas, d, d.hook ?? title, small, 1080, H);
+  const words = hook ?? song,
+    under = hook ? small : `from ${title}`;
   const [img] = await Promise.all([
-    loadImage(`art/scene-${scene}.webp`),
-    document.fonts.load(font(100), `${title}${song}woof grv`).catch(() => {}),
+    loadImage(`art/scene-${d.scene}.webp`),
+    document.fonts.load(font(100), `${words}${small}woof grv`).catch(() => {}),
   ]);
   canvas.width = 1080;
-  canvas.height = 1920;
-  const c = context(canvas),
-    solo = SCENES[scene] === 'solo';
-  c.fillStyle = bg;
-  c.fillRect(0, 0, 1080, 1920);
-  const words = title.trim().split(/\s+/);
-  let px = 260;
-  c.textAlign = 'center';
-  c.fillStyle = ink;
-  for (; px > 60; px -= 4) {
-    c.font = font(px);
-    if (Math.max(...words.map((l) => c.measureText(l).width)) <= 920 && words.length * px <= 520) break;
-  }
-  words.forEach((l, i) => c.fillText(l, 540, 190 + px * 0.8 + i * px * 0.98));
-  const under = 190 + words.length * px * 0.98;
-  c.font = font(58);
-  c.fillText(song, 540, under + 90);
-  // 홀로 선 강아지는 화면 아래까지 크게, 나머지는 바닥에 앉힌다.
-  const top = under + 150,
-    w = solo
-      ? Math.min(760, ((1920 - top) * 1.25 * img.width) / img.height)
-      : Math.min(1000, ((1660 - top) * img.width) / img.height),
-    h = (w * img.height) / img.width;
+  canvas.height = H;
+  const feed = H === FEED,
+    head = feed ? 80 : 170,
+    floor = feed ? 1290 : 1700;
+  const c = context(canvas);
+  paintBackdrop(c, d, H);
+  const strip = d.layout === 'strip',
+    { px, lines } = fit(c, words, strip ? 820 : 920, feed ? 290 : 470, feed ? 170 : 250),
+    step = px * (strip ? 1.16 : 0.98);
+  let bottom = head + lines.length * step;
   c.save();
-  if (flip) {
+  c.fillStyle = d.ink;
+  if (strip) {
+    // 줄마다 글자색 띠를 깔고 배경색으로 쓴다.
+    c.translate(80, head + 30);
+    c.rotate(-0.07);
+    lines.forEach((l, i) => {
+      c.font = font(px);
+      c.fillStyle = d.ink;
+      c.fillRect(-24, i * step, c.measureText(l).width + 48, px * 1.1);
+      c.fillStyle = d.bg;
+      c.fillText(l, 0, i * step + px * 0.88);
+    });
+    c.font = font(46);
+    c.fillStyle = d.ink;
+    c.fillText(under, 0, lines.length * step + 58);
+    bottom += 110;
+  } else {
+    c.textAlign = 'center';
+    c.font = font(px);
+    lines.forEach((l, i) => c.fillText(l, 540, head + px * 0.8 + i * step));
+    c.font = font(46);
+    c.fillText(under, 540, bottom + 70);
+    bottom += 90;
+  }
+  c.restore();
+  // close는 얼굴이 크게 보이게 아래를 잘라 내고, 나머지는 바닥에 앉힌다.
+  const top = bottom + 50,
+    solo = SCENES[d.scene] === 'solo';
+  let w = Math.min(solo ? 620 : 1000, ((floor - top) * img.width) / img.height),
+    y = floor - (w * img.height) / img.width;
+  if (d.layout === 'close') {
+    w = solo ? 1000 : 1350;
+    y = top;
+  }
+  const h = (w * img.height) / img.width;
+  c.save();
+  if (d.flip) {
     c.translate(1080, 0);
     c.scale(-1, 1);
   }
   c.imageSmoothingQuality = 'high';
-  c.drawImage(img, (1080 - w) / 2, solo ? top : Math.max(top, 1640 - h), w, h);
+  const face = d.layout === 'close' && d.scene === 'suitcase' ? 0.36 : 0.5; // 얼굴이 왼쪽에 치우친 그림이다
+  c.drawImage(img, 540 - w * face, y, w, h);
   c.restore();
-  if (!solo) {
-    c.font = font(54);
-    c.fillText('woof groove', 540, 1760);
-  }
 }
-/** 쇼츠 세 개에 서로 다른 장면을 준다. 그 플리에 맞춰 그린 그림이 있으면 먼저 쓴다. */
-export async function shortFiles(title: string, songs: string[]) {
+/** 그 플리에 맞춰 그린 쇼츠 그림에 적힌 문구. 쇼츠 순서와 같다. */
+export const hooksOf = (title: string) =>
+  own(title, false).flatMap((d) => (d.hook ? [d.hook.replaceAll('\n', ' ')] : []));
+/** 쇼츠 그림 파일과 같은 그림의 인스타 피드용 파일. 쓴 장면은 적어 두어 다음에는 다른 장면이 먼저 나온다. */
+export async function shortFiles(title: string, songs: string[], mood = '', hooks: string[] = [], fresh = false) {
+  const designs = drawShorts(songs.length, title, mood, fresh);
+  designs.filter((d) => !d.full).forEach(markUsed);
   return Promise.all(
-    [...own(title, false), ...drawDesigns(songs.length)].slice(0, songs.length).map(async (d, i) => {
-      const k = document.createElement('canvas');
-      await paintShort(k, d, title, songs[i]);
-      return toJpeg(k);
+    designs.map(async (d, i) => {
+      const draw = async (H?: number) => {
+        const k = document.createElement('canvas');
+        await paintShort(k, d, title, songs[i], hooks[i], H);
+        return toJpeg(k);
+      };
+      return { short: await draw(), feed: await draw(FEED) };
     }),
   );
 }
+
+/** 그림 도구에 붙여 넣는 글. 장면 뒤에 늘 같은 강아지와 그림체를 붙여 채널 그림이 한 식구로 보이게 한다. */
+export const artPrompt = (scene: string) =>
+  `Wide 16:9 full scene illustration. ${scene} The basset hound is tricolor with very long droopy brown ears, white blaze, heavy jowls and a deadpan expression; the shiba inu wears big red headphones; the terrier is scruffy, shaggy and grey with a mustard-yellow ribbed beanie; all wear small black sunglasses. The LEFT half and the upper left are one empty flat colour, left clear for a title. Characters: big oversized head and short small body, about two and a half heads tall. Style: simple, charming hand-drawn newspaper comic strip character, confident brush-and-ink outline with varying line weight and slightly wobbly strokes, few details, flat limited colors, subtle vintage screen-print grain. No text, no letters, no logo, no geometric vector look, no 3D, no gradients. A completely original character, not resembling any existing cartoon character.`;

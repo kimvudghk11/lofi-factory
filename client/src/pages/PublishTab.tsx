@@ -7,9 +7,9 @@ import { Icon } from '../components/Icon.tsx';
 import { ModalActions } from '../components/Modal.tsx';
 import { Face, videoLine, watchUrl } from '../components/Playlist.tsx';
 import { api } from '../lib/api.ts';
-import { coverFile, drawDesigns, markUsed, paintCover, type Design } from '../lib/cover.ts';
+import { artPrompt, coverFile, drawDesigns, markUsed, paintCover, type Design } from '../lib/cover.ts';
 import { mins } from '../lib/format.ts';
-import { rendering, uploading, videoOf, withStatus } from '../lib/playlists.ts';
+import { moodOf, rendering, usedScenes, uploading, videoOf, withStatus } from '../lib/playlists.ts';
 import { pathTo, type Tab } from '../lib/route.ts';
 import { openRender, sendShortArt } from '../modals/modals.tsx';
 import { Connect, leftToUpload, openUpload } from '../modals/upload.tsx';
@@ -163,7 +163,7 @@ const Take = ({ label, text, href, as }: { label: string; text: string; href: st
   </a>
 );
 function ForYoutube({ project: p }: { project: ProjectView }) {
-  const { ko, en } = p.titles,
+  const { en } = p.titles,
     name = p.title.replace(/\W+/g, '-').replace(/-$/, '');
   return (
     <details className="box">
@@ -189,7 +189,6 @@ function ForYoutube({ project: p }: { project: ProjectView }) {
           />
         )}
         <Paste label="제목" text={en} />
-        {ko !== en && <Paste label="한국어" text={ko} />}
         <Paste label="설명" text={p.description} />
         <Paste label="태그" text={videoTags(p).join(', ')} />
         <Paste label="댓글" text={PINNED} />
@@ -217,13 +216,6 @@ function Texts({ project: p, locked, details }: TabProps & { details: RefObject<
         제목과 소개 고치기
       </summary>
       <div className="stack">
-        <SaveField
-          label="유튜브 제목(한국어)"
-          value={p.titles.ko}
-          max={100}
-          disabled={locked}
-          onSave={(ko) => save({ titles: { ...p.titles, ko } })}
-        />
         <SaveField
           label="유튜브 제목(영어)"
           value={p.titles.en}
@@ -260,9 +252,9 @@ function Texts({ project: p, locked, details }: TabProps & { details: RefObject<
 }
 
 /** 표지를 바꾸면 영상을 다시 만들어야 한다. 만들어 둔 영상이 있으면 먼저 묻는다. */
-async function swapCover(p: ProjectView, make: () => Promise<Blob>) {
+async function swapCover(p: ProjectView, make: () => Promise<Blob>, scene?: string) {
   const put = async () => {
-    await api('POST', `projects/${p.id}/cover`, await make());
+    await api('POST', `projects/${p.id}/cover${scene ? `?scene=${scene}` : ''}`, await make());
     renewCovers();
     await refresh();
     toast('표지를 바꿨어요');
@@ -293,7 +285,9 @@ function DesignPreview({ design, title }: { design: Design; title: string }) {
   return <canvas ref={canvas} />;
 }
 function Covers({ project: p, locked }: TabProps) {
-  const [designs, setDesigns] = useState(() => drawDesigns(6, p.title)),
+  const [designs, setDesigns] = useState(() =>
+      drawDesigns(6, p.title, moodOf(p), usedScenes(studio.get().state?.projects ?? [], p.id)),
+    ),
     file = useRef<HTMLInputElement>(null);
   return (
     <section>
@@ -310,9 +304,26 @@ function Covers({ project: p, locked }: TabProps) {
             if (picked) void attempt(() => swapCover(p, async () => picked));
           }}
         />
-        <Btn className="plain" disabled={locked} run={() => setDesigns(drawDesigns(6, p.title))}>
+        <Btn
+          className="plain"
+          disabled={locked}
+          run={() =>
+            setDesigns(drawDesigns(6, p.title, moodOf(p), usedScenes(studio.get().state?.projects ?? [], p.id)))
+          }
+        >
           다른 후보 보기
         </Btn>
+        {p.art && (
+          <Btn
+            className="plain"
+            run={async () => {
+              await navigator.clipboard.writeText(artPrompt(p.art!));
+              toast('복사했어요. 그림을 그려서 내 그림 넣기로 넣어 주세요');
+            }}
+          >
+            그림 프롬프트 복사
+          </Btn>
+        )}
         <Btn className="plain" disabled={locked} run={() => file.current?.click()}>
           내 그림 넣기
         </Btn>
@@ -324,11 +335,15 @@ function Covers({ project: p, locked }: TabProps) {
             disabled={locked}
             aria-label={`표지 후보 ${i + 1}로 바꾸기`}
             run={() =>
-              swapCover(p, async () => {
-                const blob = await coverFile(d, p.title);
-                markUsed(d);
-                return blob;
-              })
+              swapCover(
+                p,
+                async () => {
+                  const blob = await coverFile(d, p.title);
+                  markUsed(d);
+                  return blob;
+                },
+                d.scene,
+              )
             }
           >
             <DesignPreview design={d} title={p.title} />
@@ -341,7 +356,7 @@ function Covers({ project: p, locked }: TabProps) {
 function Shorts({ project: p, locked, files, at }: TabProps & { files: string[]; at: string }) {
   const stamp = studio.use((s) => s.stamp);
   const redo = async () => {
-    await sendShortArt(p);
+    await sendShortArt(p, true);
     await api('POST', `projects/${p.id}/shorts`);
     await poll();
     await refresh();
@@ -378,10 +393,60 @@ function Shorts({ project: p, locked, files, at }: TabProps & { files: string[];
   );
 }
 
+/** 인스타 피드에 올릴 4:5 파일. 소리 나는 영상과 그림 한 장을 쇼츠마다 준다. */
+function Feeds({ project: p, locked, files, at }: TabProps & { files: string[]; at: string }) {
+  const stamp = studio.use((s) => s.stamp);
+  const make = async () => {
+    await sendShortArt(p, files.length > 0, true);
+    await api('POST', `projects/${p.id}/shorts?feed=1`);
+    await poll();
+    await refresh();
+    toast('인스타 피드용을 만들고 있어요');
+  };
+  return (
+    <section>
+      <div className="sect">
+        <h2>인스타 피드용</h2>
+        <Btn className="plain" disabled={locked} run={make}>
+          {files.length ? '그림 새로 넣기' : '만들기'}
+        </Btn>
+      </div>
+      {files.length ? (
+        <div className="reels feeds">
+          {files.map((f, i) => {
+            const src = `/files/${p.id}/${f}`,
+              art = `/files/${p.id}/feed-art-${i + 1}.jpg`;
+            return (
+              <div key={f}>
+                <video
+                  controls
+                  preload="metadata"
+                  src={`${src}?v=${encodeURIComponent(at)}${stamp}`}
+                  aria-label={`피드용 ${i + 1}`}
+                />
+                <a className="get" href={src} download="">
+                  영상 {i + 1} 받기
+                  <Icon name="save" />
+                </a>
+                <a className="get" href={art} download="">
+                  그림 {i + 1} 받기
+                  <Icon name="save" />
+                </a>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="lead">쇼츠와 같은 곡으로 피드 크기(4:5) 영상과 그림을 만들어요.</p>
+      )}
+    </section>
+  );
+}
+
 function Preview({ project: p }: { project: ProjectView }) {
   const stamp = studio.use((s) => s.stamp),
     cover = p.cover ? coverUrl(p, stamp) : undefined,
-    { ko, en } = p.titles;
+    { en } = p.titles;
   return (
     <div className="show">
       {p.rendered ? (
@@ -400,8 +465,7 @@ function Preview({ project: p }: { project: ProjectView }) {
       <div className="ytlook">
         <Face />
         <div>
-          <b>{ko}</b>
-          {ko !== en && <small className="en2">{en}</small>}
+          <b>{en}</b>
           <small>Woof Groove</small>
         </div>
       </div>
@@ -423,6 +487,7 @@ export function PublishTab(props: TabProps) {
       </div>
       <div className="more">
         {p.rendered && <Shorts {...props} files={p.rendered.shorts} at={p.rendered.at} />}
+        {p.rendered && <Feeds {...props} files={p.rendered.feeds ?? []} at={p.rendered.at} />}
         <Covers {...props} />
       </div>
     </div>

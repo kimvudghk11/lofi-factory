@@ -7,8 +7,8 @@ import { api } from '../lib/api.ts';
 import { coverFile, drawDesigns, markUsed } from '../lib/cover.ts';
 import { pathTo } from '../lib/route.ts';
 import { clearDraft, draft, think } from '../state/draft.ts';
-import { FIRST_SONGS } from '../lib/playlists.ts';
-import { generate, refresh } from '../state/studio.ts';
+import { FIRST_SONGS, moodOf, usedScenes } from '../lib/playlists.ts';
+import { generate, refresh, studio } from '../state/studio.ts';
 import { attempt } from '../state/ui.ts';
 
 const EXAMPLES = [
@@ -21,7 +21,7 @@ const COLORS = ['#ffd35c', '#9cc3f2', '#ff9f93', '#c8b6f7', '#8fd0b5'],
 
 /** 고른 제목으로 플리를 만들고, 표지를 그리고, 첫 곡들을 주문한다. */
 async function start(idea: Idea) {
-  const { title, feeling, minutes } = draft.get();
+  const { title, feeling, look, minutes } = draft.get();
   if (!title.trim()) throw new Error('제목을 골라 주세요');
   const p = await api<ProjectView>('POST', 'projects', {
     title,
@@ -30,13 +30,16 @@ async function start(idea: Idea) {
     understood: idea.understood,
     direction: idea.direction,
     pitch: idea.pitch,
+    hooks: idea.hooks,
+    look,
+    art: idea.art,
     targetMinutes: minutes,
   });
   clearDraft();
   // 표지는 새 플리마다 저절로 다르게 만든다. 실패해도 플리는 그대로 쓴다.
   await attempt(async () => {
-    const [design] = drawDesigns(1, p.title);
-    await api('POST', `projects/${p.id}/cover`, await coverFile(design, p.title));
+    const [design] = drawDesigns(1, p.title, moodOf(p), usedScenes(studio.get().state?.projects ?? [], p.id));
+    await api('POST', `projects/${p.id}/cover?scene=${design.scene}`, await coverFile(design, p.title));
     markUsed(design);
   });
   location.hash = pathTo(p.id, 'make');
@@ -46,6 +49,21 @@ async function start(idea: Idea) {
   });
 }
 
+/** 썸네일은 여기 적은 분위기와 소리를 함께 보고 정한다. 비워도 된다. */
+function Look() {
+  const look = draft.use((s) => s.look);
+  return (
+    <label className="look">
+      <span>썸네일 분위기</span>
+      <input
+        maxLength={200}
+        placeholder="예: 비 갠 밤 골목, 조금 쓸쓸하지만 웃기게 (비워도 돼요)"
+        value={look}
+        onChange={(e) => draft.set({ look: e.target.value })}
+      />
+    </label>
+  );
+}
 function Blank() {
   const minutes = draft.use((s) => s.minutes),
     [text, setText] = useState(draft.get().feeling),
@@ -76,6 +94,7 @@ function Blank() {
         onSend={think}
         tools={length}
       />
+      <Look />
       <div className="ex">
         {EXAMPLES.map((x) => (
           <button
@@ -151,6 +170,12 @@ function Studio() {
               <>
                 <b>이렇게 이해했어요</b>
                 <p>{idea.understood}</p>
+                {idea.art && (
+                  <details>
+                    <summary>썸네일 장면 보기</summary>
+                    <p>{idea.art}</p>
+                  </details>
+                )}
                 <EnglishPrompt direction={idea.direction} />
               </>
             ) : (
@@ -158,7 +183,12 @@ function Studio() {
             )}
           </Reply>
         </ChatLog>
-        {!busy && <PromptBox placeholder="느낌을 고쳐서 다시 보내기" value={text} onChange={setText} onSend={think} />}
+        {!busy && (
+          <>
+            <Look />
+            <PromptBox placeholder="느낌을 고쳐서 다시 보내기" value={text} onChange={setText} onSend={think} />
+          </>
+        )}
       </section>
       <section className="result" aria-label="결과물">
         {idea ? (

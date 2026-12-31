@@ -129,3 +129,11 @@ test('곡 끝의 빈 소리는 길이에서 빼고, 섞을 때도 그 길이로 
   assert.equal(audibleSeconds(Array(180).fill(-120), 179.97), 179.97, '전부 무음이면 품질 검사가 잡게 그대로 둔다');
   assert.match(mixArgs([{ file: 'a', lufs: -16, duration: 174 }], 4, 'o').join(' '), /atrim=end=174\.00/);
 });
+
+test('영어로만 올리는 채널이라 한글이 남아 있으면 올리지 못하게 막는다', () => {
+  const ok = (over: Partial<Project>) => publishChecks(project([], over), []).find((c) => c.id === 'english')?.ok;
+  assert.equal(ok({}), true);
+  assert.equal(ok({ line: '비 오는 밤' }), false);
+  assert.equal(ok({ tracks: [track('a', 'own', { name: '비오는밤' })] }), false);
+  assert.equal(ok({ tracks: [track('a', 'own', { name: '비오는밤', status: 'rejected' })] }), true);
+});

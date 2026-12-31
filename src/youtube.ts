@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { open, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { LANGS, PHRASES, type Translations } from './domain/languages.ts';
 import { accepted, AI, buildDescription } from './domain/timeline.ts';
 import { videoTags, videoTitles } from './domain/title.ts';
 import type { Project } from './domain/types.ts';
@@ -153,10 +154,11 @@ interface Texts {
   description: string;
 }
 /** 언제나 비공개로 올린다. 사람이 시간을 정했을 때만 그때 공개되게 예약한다. */
-const body = (en: Texts, ko: Texts, tags: string[], publishAt?: string) => ({
-  snippet: { ...en, categoryId: '10', defaultLanguage: 'en', tags },
-  // 유튜브를 한국어로 쓰는 사람에게는 한국어 제목이 보인다.
-  localizations: { en, ko },
+const body = (en: Texts, more: Record<string, Texts>, tags: string[], publishAt?: string) => ({
+  // 연주곡이어도 동영상 언어를 비워 두면 유튜브 스튜디오가 번역을 0개로 센다.
+  snippet: { ...en, categoryId: '10', defaultLanguage: 'en', defaultAudioLanguage: 'en', tags },
+  // 보는 사람이 유튜브에서 쓰는 언어의 제목과 설명이 보인다.
+  localizations: { ...more, en } as Record<string, Texts>,
   status: {
     privacyStatus: 'private',
     selfDeclaredMadeForKids: false,
@@ -166,38 +168,42 @@ const body = (en: Texts, ko: Texts, tags: string[], publishAt?: string) => ({
 });
 export type VideoBody = ReturnType<typeof body>;
 
-export function videoBody(p: Project, publishAt?: string): VideoBody {
-  const { en, ko } = videoTitles(p),
-    description = buildDescription(p);
-  return body({ title: en, description }, { title: ko, description }, videoTags(p), publishAt);
+/** 번역한 언어마다 제목과 설명을 만든다. 한국어는 올리지 않는다. */
+const inLanguages = (words: Translations, description: (lang: (typeof LANGS)[number], line: string) => string) =>
+  Object.fromEntries(
+    LANGS.flatMap((lang) => {
+      const w = words[lang];
+      return w ? [[lang, { title: w.title, description: description(lang, w.line) }]] : [];
+    }),
+  );
+
+export function videoBody(p: Project, publishAt?: string, words: Translations = {}): VideoBody {
+  return body(
+    { title: videoTitles(p).en, description: buildDescription(p) },
+    inLanguages(words, (lang, line) => buildDescription(p, lang, line || p.line)),
+    videoTags(p),
+    publishAt,
+  );
 }
 /** 쇼츠 n번은 고른 곡 가운데 n번째 곡이다. 긴 영상이 올라가 있으면 주소를 함께 적는다. */
-export function shortBody(p: Project, n: number, titles: { en: string; ko: string }, publishAt?: string): VideoBody {
+export function shortBody(
+  p: Project,
+  n: number,
+  title: string,
+  publishAt?: string,
+  words: Translations = {},
+): VideoBody {
   const song = accepted(p)[n - 1]?.name ?? p.title,
     ai = accepted(p).some((t) => AI.has(t.source)),
     link = p.uploads?.long && `https://youtu.be/${p.uploads.long}`;
   const lines = (...all: (string | false | undefined)[]) => all.filter((x) => typeof x === 'string').join('\n');
+  const about = (lang: keyof typeof PHRASES, first: string) => {
+    const { full, drop, made } = PHRASES[lang];
+    return lines(first, link && `${full}: ${link}`, '', drop, ai && made);
+  };
   return body(
-    {
-      title: titles.en,
-      description: lines(
-        `"${song}" from ${p.title}`,
-        link && `Full playlist: ${link}`,
-        '',
-        'Drop a genre in the comments and it could be the next playlist.',
-        ai && 'Music made with generative AI.',
-      ),
-    },
-    {
-      title: titles.ko,
-      description: lines(
-        `${p.title} 중에서 "${song}"`,
-        link && `전체 플레이리스트: ${link}`,
-        '',
-        '듣고 싶은 장르를 댓글로 남겨 주시면 다음 플리가 될 수 있어요.',
-        ai && '생성형 AI로 만든 음악이에요.',
-      ),
-    },
+    { title, description: about('en', `"${song}" from ${p.title}`) },
+    inLanguages(words, (lang) => about(lang, `"${song}" · ${p.title}`)),
     ['lofi shorts', ...videoTags(p)],
     publishAt,
   );
