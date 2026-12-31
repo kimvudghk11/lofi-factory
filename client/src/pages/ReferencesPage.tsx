@@ -35,13 +35,20 @@ function Card({ reference: r }: { reference: Reference }) {
             .map((t) => t.label)
             .join(', ') || '특징 고르기'}
         </summary>
-        <div className="line gap">
-          {all.map((t) => (
-            <Press key={t.key} className="chip" aria-pressed={tags.includes(t.key)} run={() => flip(t.key)}>
-              {t.label}
-            </Press>
-          ))}
-        </div>
+        {[...new Set(all.map((t) => t.group))].map((group) => (
+          <div key={group} className="traits" role="group" aria-label={group}>
+            <small>{group}</small>
+            <div className="line">
+              {all
+                .filter((t) => t.group === group)
+                .map((t) => (
+                  <Press key={t.key} className="chip" aria-pressed={tags.includes(t.key)} run={() => flip(t.key)}>
+                    {t.label}
+                  </Press>
+                ))}
+            </div>
+          </div>
+        ))}
       </details>
       <Btn run={() => openRemoveReference(r)}>빼기</Btn>
     </article>
@@ -57,7 +64,10 @@ export function ReferencesPage() {
           영상 넣기
         </Btn>
       </div>
-      <p className="lead">좋아하는 플리를 모아 두는 곳이에요. 장르와 분위기만 참고하고, 멜로디는 따라 만들지 않아요.</p>
+      <p className="lead">
+        좋아하는 플리를 모아 두는 곳이에요. 고른 특징은 새 플리를 만들 때 취향으로 반영해요. 멜로디는 따라 만들지
+        않아요.
+      </p>
       <div className="refs">
         {references.map((r) => (
           <Card key={r.id} reference={r} />

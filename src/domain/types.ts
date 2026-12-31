@@ -47,6 +47,8 @@ export interface Direction {
 }
 /** 새 플리를 기획할 때 함께 보는 것. popular는 요즘 인기 영상 제목, recent는 최근에 만든 플리의 소리다. */
 export interface Context {
+  /** 참고 영상에서 자주 고른 특징. 만드는 사람의 취향이다. */
+  likes?: string[];
   popular: string[];
   /** 만드는 사람이 바라는 썸네일 분위기와, 이미 쓴 그림들. */
   look?: string;

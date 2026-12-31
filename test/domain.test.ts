@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProfile, buildPrompts, guessTags, SOUNDS, tracksNeeded } from '../src/domain/style.ts';
+import { likesOf, buildProfile, buildPrompts, guessTags, SOUNDS, tracksNeeded } from '../src/domain/style.ts';
 import { buildDescription, buildRightsCsv, computeTimeline } from '../src/domain/timeline.ts';
 import { publishChecks } from '../src/domain/checks.ts';
 import { audibleSeconds } from '../src/domain/quality.ts';
@@ -101,6 +101,10 @@ test('곡이 하나여도 섞기 인자가 만들어진다', () =>
 test('꾸민 글꼴로 쓴 제목도 읽고 그루브를 알아본다', () => {
   assert.deepEqual(guessTags('𝐉𝐚𝐳𝐳 𝐆𝐑𝐎𝐎𝐕𝐄 여유롭게 리듬타고 싶을 때'), ['jazz', 'groove']);
   assert.deepEqual(guessTags('𝐏𝐨𝐩 플리'), ['pop']);
+  assert.deepEqual(guessTags('90s Boom Bap Hip Hop'), ['hiphop', 'boombap']);
+  assert.deepEqual(guessTags('City Pop 드라이브'), ['citypop', 'drive']);
+  assert.deepEqual(guessTags('late night R&B wine bar'), ['rnb', 'night', 'bar']);
+  assert.deepEqual(guessTags('어쿠스틱 인디 발라드'), ['indie', 'ballad', 'acoustic']);
 });
 test('음질 검사: 정상 곡은 통과하고, 끊김과 무음은 잡는다', () => {
   const ok = Array.from({ length: 180 }, (_, i) => -18 + (i % 5));
@@ -140,4 +144,13 @@ test('영어로만 올리는 채널이라 한글이 남아 있으면 올리지 �
   assert.equal(ok({ line: '비 오는 밤' }), false);
   assert.equal(ok({ tracks: [track('a', 'own', { name: '비오는밤' })] }), false);
   assert.equal(ok({ tracks: [track('a', 'own', { name: '비오는밤', status: 'rejected' })] }), true);
+});
+test('좋아하는 특징은 자주 고른 것부터 소리 말로만 알려 주고, 제목은 넣지 않는다', () => {
+  const refs = [{ tags: ['rnb', 'bar'] }, { tags: ['rnb'] }, { tags: [] }];
+  assert.deepEqual(likesOf(refs), ['contemporary R&B chords and pocket', 'late lounge bar mood, grown-up and smooth']);
+  assert.deepEqual(likesOf([]), []);
+  assert.equal(
+    likesOf([{ tags: ['lofi', 'jazz', 'pop', 'cafe', 'rain', 'night', 'focus', 'piano', 'sax', 'winter'] }]).length,
+    8,
+  );
 });

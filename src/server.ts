@@ -13,7 +13,16 @@ import { channelNow, forgetChannel } from './channel.ts';
 import * as realYoutube from './youtube.ts';
 import { engineOn, startEngine, stopEngine } from './engine.ts';
 import { pitchTitles, videoTitles } from './domain/title.ts';
-import { buildProfile, buildPrompts, directionPrompts, guessTags, SOUNDS, TAGS, tracksNeeded } from './domain/style.ts';
+import {
+  buildProfile,
+  buildPrompts,
+  directionPrompts,
+  guessTags,
+  likesOf,
+  SOUNDS,
+  TAGS,
+  tracksNeeded,
+} from './domain/style.ts';
 import { accepted, buildDescription, buildRightsCsv, computeTimeline, CROSSFADE } from './domain/timeline.ts';
 import { publishChecks } from './domain/checks.ts';
 import { findIssues, toLevels } from './domain/quality.ts';
@@ -281,6 +290,7 @@ export function createApp(store: Store, deps: Deps = realDeps) {
       return await deps.ask(feeling, current, {
         popular: await popular(),
         recent,
+        likes: likesOf(store.references),
         covers: [...store.projects.values()].flatMap((p) => (p.id !== self && p.art ? [p.art] : [])).slice(-12),
         ...(look && { look }),
       });

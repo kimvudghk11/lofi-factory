@@ -378,6 +378,8 @@ test('한국어 느낌으로 제목과 소리 방향을 받아 그 플리만의 
   assert.equal((await call('POST', `/api/projects/${p.id}/cover`, PNG)).json.scene, undefined);
   assert.equal((await call('POST', `/api/projects/${p.id}/cover?scene=../x`, PNG)).status, 400);
   await call('POST', '/api/ideas', { feeling: '겨울 산책' });
+  assert.ok(Array.isArray(asked.context.likes));
+  assert.ok(!JSON.stringify(asked.context.likes).includes('youtu'));
   assert.ok(asked.context.covers.includes(RAW.art));
   assert.match(p.prompts[0].prompt, /^bossa jazzhop, round bass, nylon guitar, breezy,/);
   assert.deepEqual([p.prompts[0].name, p.prompts[1].name, p.prompts[2].name], ['Slow Tide', 'Salt Air', 'Slow Tide 2']);

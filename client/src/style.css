@@ -1000,6 +1000,12 @@ video.hero {
 .refs .line {
   gap: 6px;
 }
+.refs .traits {
+  margin-top: 14px;
+}
+.refs .traits small {
+  margin-bottom: 6px;
+}
 .refs .chip {
   font-size: 13px;
   min-height: 32px;
